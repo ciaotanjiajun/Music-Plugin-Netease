@@ -26,12 +26,12 @@ jobs:
           if [ -z "$v" ]; then echo 'missing @version' >&2; exit 1; fi
           # 与主程序一致的双通道口径：
           #   正式版 YYYY.MM.DD   → 普通 GitHub Release（Latest，附 netease.js）
-          #   测试版 YYYY.MM.DD.1 → Pre-release（prerelease=true，附 netease.js，不影响 Latest）
-          if ! [[ "$v" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.1)?$ ]]; then
-            echo "invalid @version '$v': expected YYYY.MM.DD (stable) or YYYY.MM.DD.1 (test)" >&2
+          #   测试版 YYYY.MM.DD.N → Pre-release（prerelease=true，附 netease.js，不影响 Latest；N = 当天第 N 版）
+          if ! [[ "$v" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[1-9][0-9]*)?$ ]]; then
+            echo "invalid @version '$v': expected YYYY.MM.DD (stable) or YYYY.MM.DD.N (test)" >&2
             exit 1
           fi
-          if [[ "$v" == *.1 ]]; then
+          if [[ "$v" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"

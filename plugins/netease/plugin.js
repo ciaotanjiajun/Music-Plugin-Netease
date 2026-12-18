@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.19
+ * @version 2026.12.19.2
  * @description 网易云音乐在线源 · 纯 JavaScript 插件（统一协议 v1），Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user
@@ -9,8 +9,8 @@
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
-// 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.1（日期后加 .1，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.19';
+// 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
+const PLUGIN_VERSION = '2026.12.19.2';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -709,6 +709,24 @@ const ncm = {
       rid: String(id), type: '0', limit: String(limit), offset: String(offset), beforeTime: '0',
     });
   },
+  async addSongComment(id, content) {
+    if (!hasLoginCookie()) {
+      throw new NcmError(301, '请先登录网易云账号后再发布评论');
+    }
+    const text = String(content == null ? '' : content).trim();
+    if (!text) throw new NcmError(-1, '评论内容不能为空');
+    if (text.length > 140) throw new NcmError(-1, '评论最多 140 个字');
+    const json = await weapi('resource/comments/add', {
+      threadId: 'R_SO_4_' + id,
+      content: text,
+      csrf_token: csrfToken(),
+    });
+    const raw = (json.comment && typeof json.comment === 'object')
+      ? json.comment
+      : (json.data && typeof json.data === 'object' && json.data.comment
+        ? json.data.comment : null);
+    return raw ? dtoComment(raw) : null;
+  },
   async lyric(id) {
     const json = await weapi('song/lyric', {
       id: String(id), lv: '-1', kv: '-1', tv: '-1',
@@ -1049,6 +1067,10 @@ async function dispatch(method, p) {
         items: mapComments(raw.comments),
         total: toInt(raw.total),
       };
+    }
+    case 'comments.add': {
+      const comment = await ncm.addSongComment(i('id'), s('content'));
+      return { ok: true, comment };
     }
 
     // 播客

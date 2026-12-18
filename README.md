@@ -31,7 +31,7 @@
 - **在线内容**：我的歌单 / 我喜欢的音乐 / 收藏歌单、歌单详情，新建 / 编辑 / 排序 / 删除歌单；每日推荐、私人 FM、排行榜、搜索（歌曲 / 歌单 / 播客）、关注、专辑与艺人详情。
 - **播客与听书**：推荐播客、节目列表。
 - **歌词**：逐字歌词、翻译、罗马音。
-- **评论**：只读查看（热门 / 最新评论），暂不支持发布评论。
+- **评论**：查看热门 / 最新评论；登录后可发布评论（140 字以内，使用当前登录账号）。
 - **音质**：128K / 192K / 320K / 无损；取流按用户音质设置逐级降级，无版权或解析不到播放地址的曲目自动跳过。
 - **曲目标签**：`dtoTrack` 输出 `original / cover / vip / paid / sq / hires`，由宿主渲染为 `原曲`、`翻唱`、`VIP`、`付费`、`SQ`、`Hi-Res` 小圆角 badge。
 - **纯 JavaScript**：脚本内置 UTF-8 / Base64 / MD5 / AES-CBC / RSA 等工具，无任何宿主扩展依赖；联网统一走宿主提供的 `musicHost.request`。
@@ -40,12 +40,12 @@
 
 | 在线源 | 标识 | 搜索 / 详情 | 登录 | 歌单 | 每日推荐 / 私人 FM | 排行榜 | 播客 / 听书 | 歌词 | 评论 | 音质 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **网易云音乐** | `netease` | ✅ | ✅ 扫码 / 手机号 / 短信 | ✅ | ✅ | ✅ | ✅ | ✅ 逐字 / 翻译 / 罗马音 | ✅（只读） | ✅ 128K / 192K / 320K / 无损 |
+| **网易云音乐** | `netease` | ✅ | ✅ 扫码 / 手机号 / 短信 | ✅ | ✅ | ✅ | ✅ | ✅ 逐字 / 翻译 / 罗马音 | ✅ 查看 / 发布 | ✅ 128K / 192K / 320K / 无损 |
 
 说明：
 
-- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.19`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
-- 插件版本号口径与主程序一致，分正式版 / 测试版双通道：正式版 `YYYY.MM.DD`（只有日期，如 `2026.12.19`），发普通 GitHub Release（tag `netease-v<版本>`，附 `netease.js`，作为 Latest）；测试版 `YYYY.MM.DD.1`（日期后加 `.1`，如 `2026.12.19.1`），发 **Pre-release**（`prerelease=true`，同样附 `netease.js`，不影响 Latest）。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
+- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.19.2`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
+- 插件版本号口径与主程序一致，分正式版 / 测试版双通道：正式版 `YYYY.MM.DD`（只有日期，如 `2026.12.19`），发普通 GitHub Release（tag `netease-v<版本>`，附 `netease.js`，作为 Latest）；测试版 `YYYY.MM.DD.N`（日期后加 `.N`，表示当天第 N 版，如 `2026.12.19.2`），发 **Pre-release**（`prerelease=true`，同样附 `netease.js`，不影响 Latest）。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
 - 歌曲能否播放取决于账号版权 / 会员状态；逐字歌词 / 翻译 / 罗马音与音质档位取决于在线源返回的数据。
 
 ## 安装
@@ -59,7 +59,7 @@
 
 - 单文件 JavaScript，头部 JSDoc 声明 `@id` / `@name` / `@version` / `@description` / `@author` / `@capabilities` / `@updateUrl`；
 - 导出 `module.exports = { dispatch(method, params) }`；
-- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get` / `comments.add`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
 - 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/music/blob/main/docs/PLUGIN_PROTOCOL.md)。
 - 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
 
@@ -67,9 +67,9 @@
 
 推送 `main` 后由 GitHub Actions（`.github/workflows/release-netease.yml`）自动执行：
 
-1. 读取 `plugins/netease/plugin.js` 头部的 `@version`，校验必须是 `YYYY.MM.DD`（正式版）或 `YYYY.MM.DD.1`（测试版）；
+1. 读取 `plugins/netease/plugin.js` 头部的 `@version`，校验必须是 `YYYY.MM.DD`（正式版）或 `YYYY.MM.DD.N`（测试版，N = 当天第 N 版）；
 2. **正式版** `YYYY.MM.DD`：创建或更新 tag 为 `netease-v<version>` 的普通 GitHub Release（Latest）；
-3. **测试版** `YYYY.MM.DD.1`：创建或更新 tag 为 `netease-v<version>` 的 **Pre-release**（`prerelease=true`，Releases 页带 Pre-release 标记，不占用 Latest）；
+3. **测试版** `YYYY.MM.DD.N`：创建或更新 tag 为 `netease-v<version>` 的 **Pre-release**（`prerelease=true`，Releases 页带 Pre-release 标记，不占用 Latest）；
 4. 两种通道都上传资产 `netease.js`（内容与 `plugins/netease/plugin.js` 完全一致）。
 
 宿主的「检查更新 / 一键更新」只读取 GitHub Releases 里的正式版，拉取 `releases/latest/download/netease.js` 并比较 `@version`；GitHub 的 `latest` 不会指向 Pre-release，测试版只用于手动下载 / 测试，不进入正式版在线更新通道。
