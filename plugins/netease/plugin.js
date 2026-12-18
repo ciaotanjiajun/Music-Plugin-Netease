@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.18.8
+ * @version 2026.12.18.10
  * @description 网易云音乐在线源 · 纯 JavaScript 插件（统一协议 v1），Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user
@@ -299,6 +299,18 @@ function dtoTrack(raw, fallbackCover) {
   }
   const al = asMap(m.al !== undefined ? m.al : m.album);
   const cover = toStr(al.picUrl, toStr(m.coverUrl, toStr(m.picUrl, fallbackCover)));
+  // 标签（宿主只认机器 key，中文与配色在客户端映射）：
+  //   original 原曲 / vip 会员 / sq 无损 / hires 高解析 / exclusive 独家
+  const priv = asMap(m.privilege);
+  const fee = toInt(m.fee, toInt(priv.fee, 0));
+  const tags = [];
+  const origin = toInt(m.originCoverType, toInt(priv.originCoverType, 0));
+  if (origin === 1) tags.push('original');
+  if (origin === 2) tags.push('cover');
+  if (fee === 1) tags.push('vip');
+  else if (fee === 4) tags.push('paid');
+  if (m.sq && typeof m.sq === 'object') tags.push('sq');
+  if (m.hr && typeof m.hr === 'object') tags.push('hires');
   return {
     id: toInt(m.id),
     name: toStr(m.name),
@@ -307,6 +319,7 @@ function dtoTrack(raw, fallbackCover) {
     albumName: toStr(al.name, toStr(m.album)),
     coverUrl: cover,
     durationMs: toInt(m.dt, toInt(m.duration, toInt(m.durationMs))),
+    tags,
   };
 }
 function dtoTracks(raw, fallbackCover) {
