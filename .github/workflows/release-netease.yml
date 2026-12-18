@@ -1,0 +1,45 @@
+name: Publish NetEase plugin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugins/netease/plugin.js'
+      - '.github/workflows/release-netease.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-netease:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read plugin version
+        id: ver
+        shell: bash
+        run: |
+          v=$(sed -n 's/^ \* @version //p' plugins/netease/plugin.js | head -n 1 | tr -d '\r')
+          if [ -z "$v" ]; then echo 'missing @version' >&2; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Plugins version: $v"
+
+      - name: Publish GitHub Release asset netease.js
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="netease-v${{ steps.ver.outputs.version }}"
+          cp plugins/netease/plugin.js netease.js
+          sha=$(sha256sum netease.js | awk '{print $1}')
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" netease.js --clobber
+          else
+            gh release create "$tag" netease.js \
+              --title "网易云音乐插件 ${{ steps.ver.outputs.version }}" \
+              --notes "自动发布自 main@${GITHUB_SHA}。SHA256: \`$sha\`"
+          fi
