@@ -40,6 +40,6 @@ jobs:
             gh release upload "$tag" netease.js --clobber
           else
             gh release create "$tag" netease.js \
-              --title "网易云音乐插件 ${{ steps.ver.outputs.version }}" \
+              --title "网易云插件 ${{ steps.ver.outputs.version }}" \
               --notes "自动发布自 main@${GITHUB_SHA}。SHA256: \`$sha\`"
           fi

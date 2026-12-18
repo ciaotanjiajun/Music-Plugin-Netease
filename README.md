@@ -1,6 +1,8 @@
-# 音乐插件 · music-plugins
+# 网易云插件 · music-plugin-netease
 
-**「音乐」播放器的官方在线源插件仓库**：与主程序仓库 [`ciaotanjiajun/music`](https://github.com/ciaotanjiajun/music) 完全分离。每个源独占一个文件夹：`plugins/<id>/plugin.js`，单文件 JavaScript，同一份脚本在 Windows 与 Android 宿主（QuickJS 运行时）上运行。
+**「音乐」播放器的网易云音乐在线源插件仓库**：与主程序仓库 [`ciaotanjiajun/music`](https://github.com/ciaotanjiajun/music) 完全分离，只维护网易云音乐（`netease`）这一个在线源，源码位于 `plugins/netease/plugin.js`。单文件 JavaScript，同一份脚本在 Windows 与 Android 宿主（QuickJS 运行时）上运行。
+
+其他在线源不在本仓库——以后每加一个源就单独建一个插件仓库，互不牵连。
 
 在线源在这里描述自己——有什么能力、数据从哪来、有哪些限制；主程序 README 只讲宿主与插件框架。
 
@@ -14,7 +16,7 @@
 
 ## 目录
 
-- [音乐插件 · music-plugins](#音乐插件--music-plugins)
+- [网易云插件 · music-plugin-netease](#网易云插件--music-plugin-netease)
   - [目录](#目录)
   - [特性概览](#特性概览)
   - [支持的在线源](#支持的在线源)
@@ -42,14 +44,14 @@
 
 说明：
 
-- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.18.10`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
-- 插件版本号口径为 `<日期>.<同日序号>`（同日递增，如 `2026.12.18.10`），与宿主「正式版只有日期 / debug 版 `.1`」的双通道版本号相互独立；Release tag 为 `netease-v<版本>`。
+- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.18.11`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
+- 插件版本号口径为 `<日期>.<同日序号>`（同日递增，如 `2026.12.18.11`），与宿主「正式版只有日期 / debug 版 `.1`」的双通道版本号相互独立；Release tag 为 `netease-v<版本>`。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
 - 歌曲能否播放取决于账号版权 / 会员状态；逐字歌词 / 翻译 / 罗马音与音质档位取决于在线源返回的数据。
 
 ## 安装
 
-- 应用内「设置 → 插件管理」或插件页的「官方插件」卡片一键安装 / 更新：宿主会从本仓库最新 Release 下载 `netease.js` 并比较 `@version`。
-- 手动安装地址：<https://github.com/ciaotanjiajun/music-plugins/releases/latest/download/netease.js>
+- 应用内「设置 → 插件管理」或插件页的「官方插件」卡片一键安装 / 更新：宿主会从本仓库最新 Release 下载 `netease.js` 并比较 `@version`（旧版宿主与旧脚本里的 `music-plugins` 地址由 GitHub 自动重定向到本仓库）。
+- 手动安装地址：<https://github.com/ciaotanjiajun/music-plugin-netease/releases/latest/download/netease.js>
 - 也可以在播放器插件页「＋」里「从地址导入」或「从文件导入」该 `.js`（Android 走 SAF）。
 - 安装后落盘在宿主数据目录 `<数据根>/plugins/netease/`（`plugin.js` / `manifest.json` / `state.json`）；Windows 与 Android 完全同构。
 
