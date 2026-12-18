@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.18.7
+ * @version 2026.12.18.8
  * @description 网易云音乐在线源 · 纯 JavaScript 插件（统一协议 v1），Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user
@@ -667,8 +667,16 @@ const ncm = {
     return asList(json.playlists);
   },
   async songUrls(ids, br) {
-    const json = await weapi('song/enhance/player/url', {
-      ids: JSON.stringify(ids), br: String(br),
+    const levels = {
+      64000: 'standard',
+      128000: 'standard',
+      192000: 'higher',
+      320000: 'exhigh',
+      999000: 'lossless',
+    };
+    const level = levels[toInt(br, 320000)] || 'exhigh';
+    const json = await weapi('song/enhance/player/url/v1', {
+      ids: JSON.stringify(ids), level: level, encodeType: 'mp3',
     });
     const result = {};
     for (const item of asList(json.data)) {
