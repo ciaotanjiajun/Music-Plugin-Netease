@@ -1,16 +1,16 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.19.2
+ * @version 2026.12.19.3
  * @description 网易云音乐在线源 · 纯 JavaScript 插件（统一协议 v1），Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
- * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user
+ * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user,wiki
  * @updateUrl https://github.com/ciaotanjiajun/music-plugin-netease/releases/latest/download/netease.js
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.19.2';
+const PLUGIN_VERSION = '2026.12.19.3';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -283,6 +283,40 @@ function toStr(v, d) {
   if (v === null || v === undefined) return d === undefined ? '' : d;
   const s = String(v).trim();
   return s === '' ? (d === undefined ? '' : d) : s;
+}
+
+function dtoSongWiki(raw) {
+  const data = asMap(asMap(raw).data);
+  const blocks = asList(data.blocks);
+  const basic = blocks.find((b) => toStr(asMap(b).code) === 'SONG_PLAY_ABOUT_SONG_BASIC');
+  const creatives = asList(asMap(basic).creatives);
+  const sections = [];
+  const pushValues = (out, seen, list, key) => {
+    for (const e of asList(list)) {
+      const t = toStr(asMap(e)[key]);
+      if (t && seen.indexOf(t) < 0) { seen.push(t); out.push(t); }
+    }
+  };
+  for (const c of creatives) {
+    const cm = asMap(c);
+    const ui = asMap(cm.uiElement);
+    const title = toStr(asMap(ui.mainTitle).title);
+    if (!title) continue;
+    const values = [];
+    const seen = [];
+    for (const r of asList(cm.resources)) {
+      const t = toStr(asMap(asMap(asMap(r).uiElement).mainTitle).title);
+      if (t && seen.indexOf(t) < 0) { seen.push(t); values.push(t); }
+    }
+    pushValues(values, seen, ui.textLinks, 'text');
+    pushValues(values, seen, ui.labels, 'text');
+    pushValues(values, seen, ui.subTitles, 'title');
+    pushValues(values, seen, ui.descriptions, 'text');
+    pushValues(values, seen, ui.descriptions, 'description');
+    if (values.length) sections.push({ title, values });
+  }
+  // 乐谱 / 乐评等可能没有可展示值，保留标题让客户端决定是否显示占位。
+  return { title: '音乐百科', sections };
 }
 
 function dtoTrack(raw, fallbackCover) {
@@ -748,6 +782,7 @@ const ncm = {
     return weapi('cloudsearch/pc/search', payload);
   },
   async userDetail(uid) { return weapi('user/detail/' + uid); },
+  async songWiki(id) { return weapi('song/play/about/block/page', { songId: id }); },
   async userLevel() { return weapi('user/level'); },
   async userFollows(uid, limit, offset) {
     const json = await weapi('user/getfollows/' + uid, {
@@ -870,7 +905,7 @@ function page(items, total, offset, limit) {
 
 const CAPABILITIES = [
   'search', 'track', 'stream', 'lyric', 'playlist', 'recommend', 'podcast',
-  'auth', 'comment', 'artist', 'album', 'chart', 'user',
+  'auth', 'comment', 'artist', 'album', 'chart', 'user', 'wiki',
 ];
 
 async function dispatch(method, p) {
@@ -961,6 +996,10 @@ async function dispatch(method, p) {
     }
     case 'track.detail':
       return dtoTracks(await ncm.songsDetail(ints('ids')));
+    case 'track.wiki': {
+      const raw = await ncm.songWiki(i('id'));
+      return dtoSongWiki(raw);
+    }
     case 'stream.resolve': {
       const urls = await ncm.songUrls(ints('ids'), i('br', 320000));
       const out = {};
