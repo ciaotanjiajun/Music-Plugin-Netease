@@ -45,7 +45,7 @@
 说明：
 
 - 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.18`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
-- 插件版本号口径与主程序一致，分正式版 / 测试版双通道：正式版 `YYYY.MM.DD`（只有日期，如 `2026.12.18`，Release 非 prerelease）；测试 / debug 版 `YYYY.MM.DD.1`（日期后加 `.1`，如 `2026.12.18.1`，Release 标 prerelease）。Release tag 为 `netease-v<版本>`。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
+- 插件版本号口径与主程序一致，分正式版 / 测试版双通道：正式版 `YYYY.MM.DD`（只有日期，如 `2026.12.18`），发 GitHub Release（tag `netease-v<版本>`，附 `netease.js`）；测试版 `YYYY.MM.DD.1`（日期后加 `.1`，如 `2026.12.18.1`），**只打 Tag，不发 Release**，只出现在仓库 Tags 页。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
 - 歌曲能否播放取决于账号版权 / 会员状态；逐字歌词 / 翻译 / 罗马音与音质档位取决于在线源返回的数据。
 
 ## 安装
@@ -68,10 +68,10 @@
 推送 `main` 后由 GitHub Actions（`.github/workflows/release-netease.yml`）自动执行：
 
 1. 读取 `plugins/netease/plugin.js` 头部的 `@version`，校验必须是 `YYYY.MM.DD`（正式版）或 `YYYY.MM.DD.1`（测试版）；
-2. 创建或更新 tag 为 `netease-v<version>` 的 Release（`.1` 测试版自动标 `prerelease`，正式版不标）；
-3. 上传资产 `netease.js`（内容与 `plugins/netease/plugin.js` 完全一致）。
+2. **正式版** `YYYY.MM.DD`：创建或更新 tag 为 `netease-v<version>` 的 GitHub Release，并上传资产 `netease.js`（内容与 `plugins/netease/plugin.js` 完全一致）；
+3. **测试版** `YYYY.MM.DD.1`：只创建/更新 Git Tag `netease-v<version>`，**不创建 GitHub Release**，因此不会出现在 Releases 列表，只在 Tags 页可见。
 
-宿主的「检查更新 / 一键更新」直接拉取 `releases/latest/download/netease.js` 并比较 `@version`；GitHub 的 `latest` 只指向非 prerelease 的正式版，测试版需要手动下载对应 tag 的资产。
+宿主的「检查更新 / 一键更新」只读取 GitHub Releases，直接拉取 `releases/latest/download/netease.js` 并比较 `@version`；测试版不发 Release，不进入在线更新通道，需要时从 Tags 对应的源码快照获取。
 
 ## 免责声明
 
