@@ -24,6 +24,16 @@ jobs:
         run: |
           v=$(sed -n 's/^ \* @version //p' plugins/netease/plugin.js | head -n 1 | tr -d '\r')
           if [ -z "$v" ]; then echo 'missing @version' >&2; exit 1; fi
+          # 与主程序一致的双通道口径：正式版 YYYY.MM.DD；测试/debug 版 YYYY.MM.DD.1（标 prerelease）。
+          if ! [[ "$v" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.1)?$ ]]; then
+            echo "invalid @version '$v': expected YYYY.MM.DD (release) or YYYY.MM.DD.1 (debug)" >&2
+            exit 1
+          fi
+          if [[ "$v" == *.1 ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "Plugins version: $v"
 
@@ -39,7 +49,10 @@ jobs:
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" netease.js --clobber
           else
+            pre=()
+            if [ "${{ steps.ver.outputs.prerelease }}" = "true" ]; then pre+=(--prerelease); fi
             gh release create "$tag" netease.js \
               --title "网易云插件 ${{ steps.ver.outputs.version }}" \
+              "${pre[@]}" \
               --notes "自动发布自 main@${GITHUB_SHA}。SHA256: \`$sha\`"
           fi
