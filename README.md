@@ -44,8 +44,8 @@
 
 说明：
 
-- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.18`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
-- 插件版本号口径与主程序一致，分正式版 / 测试版双通道：正式版 `YYYY.MM.DD`（只有日期，如 `2026.12.18`），发普通 GitHub Release（tag `netease-v<版本>`，附 `netease.js`，作为 Latest）；测试版 `YYYY.MM.DD.1`（日期后加 `.1`，如 `2026.12.18.1`），发 **Pre-release**（`prerelease=true`，同样附 `netease.js`，不影响 Latest）。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
+- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.19`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
+- 插件版本号口径与主程序一致，分正式版 / 测试版双通道：正式版 `YYYY.MM.DD`（只有日期，如 `2026.12.19`），发普通 GitHub Release（tag `netease-v<版本>`，附 `netease.js`，作为 Latest）；测试版 `YYYY.MM.DD.1`（日期后加 `.1`，如 `2026.12.19.1`），发 **Pre-release**（`prerelease=true`，同样附 `netease.js`，不影响 Latest）。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
 - 歌曲能否播放取决于账号版权 / 会员状态；逐字歌词 / 翻译 / 罗马音与音质档位取决于在线源返回的数据。
 
 ## 安装
