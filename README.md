@@ -50,7 +50,7 @@
 
 ## 安装
 
-- 应用内「设置 → 插件管理」或插件页的「官方插件」卡片一键安装 / 更新：宿主会从本仓库最新 Release 下载 `netease.js` 并比较 `@version`（旧版宿主与旧脚本里的 `music-plugins` 地址由 GitHub 自动重定向到本仓库）。
+- 应用内「设置 → 插件管理」或插件页的「官方插件」卡片一键安装 / 更新：宿主会从本仓库最新 Release 下载 `netease.js` 并比较 `@version`。
 - 手动安装地址：<https://github.com/ciaotanjiajun/music-plugin-netease/releases/latest/download/netease.js>
 - 也可以在播放器插件页「＋」里「从地址导入」或「从文件导入」该 `.js`（Android 走 SAF）。
 - 安装后落盘在宿主数据目录 `<数据根>/plugins/netease/`（`plugin.js` / `manifest.json` / `state.json`）；Windows 与 Android 完全同构。
