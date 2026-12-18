@@ -1,28 +1,78 @@
-# 音乐插件仓库
+# 音乐插件 · music-plugins
 
-「音乐」播放器的官方 JavaScript 在线源插件，与主程序仓库
-[`ciaotanjiajun/music`](https://github.com/ciaotanjiajun/music) 完全分离。
-每个源独占一个文件夹：`plugins/<id>/plugin.js`，同一份脚本在 Windows 与 Android 宿主上运行。
+**「音乐」播放器的官方在线源插件仓库**：与主程序仓库 [`ciaotanjiajun/music`](https://github.com/ciaotanjiajun/music) 完全分离。每个源独占一个文件夹：`plugins/<id>/plugin.js`，单文件 JavaScript，同一份脚本在 Windows 与 Android 宿主（QuickJS 运行时）上运行。
 
-## 已发布插件
+在线源在这里描述自己——有什么能力、数据从哪来、有哪些限制；主程序 README 只讲宿主与插件框架。
 
-| 插件 id | 名称 | 脚本 |
-| --- | --- | --- |
-| `netease` | 网易云音乐 | [`plugins/netease/plugin.js`](plugins/netease/plugin.js) |
+> [!IMPORTANT]
+> ### 免责与分发来源声明
+>
+> 1. **零中转服务器**：本仓库只分发 JavaScript 插件脚本，**不设立、不运营、不持有任何用于存储、托管或分发音乐内容、歌词、封面或播放流的服务器**。
+> 2. **数据源直连**：插件在运行时由用户自有账号**直接向对应在线源（当前为网易云音乐）请求**曲目信息、封面、歌词与音频流；登录态只保存在用户本机（宿主数据目录 `<数据根>/plugins/<id>/state.json`）。
+> 3. **原包与安全**：插件不对在线源返回的任何内容做二次打包、注入或篡改。
+> 4. **版权与合规**：所有音乐、封面、歌词、商标的版权均归各自权利人所有。用户需自行判断使用场景的合法性，并遵守在线源的服务条款与版权规范。本仓库与插件均与网易云音乐官方无任何隶属关系。
 
-## 下载 / 安装
+## 目录
 
-- 应用内「设置 → 插件 → 安装官方网易云插件」会自动从本仓库最新 Release 下载 `netease.js`。
-- 手动安装地址：
-  `https://github.com/ciaotanjiajun/music-plugins/releases/latest/download/netease.js`
-- 也可以在播放器里「从地址导入」或「从文件导入」该 `.js`。
+- [音乐插件 · music-plugins](#音乐插件--music-plugins)
+  - [目录](#目录)
+  - [特性概览](#特性概览)
+  - [支持的在线源](#支持的在线源)
+  - [安装](#安装)
+  - [插件协议](#插件协议)
+  - [发布与 CI](#发布与-ci)
+  - [免责声明](#免责声明)
 
-## 发布
+## 特性概览
 
-推送 `main` 后由 GitHub Actions 自动执行：
+- **登录**：扫码登录（二维码过期自动换码）/ 手机号 + 密码 / 短信验证码；Cookie 会话持久化。
+- **在线内容**：我的歌单 / 我喜欢的音乐 / 收藏歌单、歌单详情，新建 / 编辑 / 排序 / 删除歌单；每日推荐、私人 FM、排行榜、搜索（歌曲 / 歌单 / 播客）、关注、专辑与艺人详情。
+- **播客与听书**：推荐播客、节目列表。
+- **歌词**：逐字歌词、翻译、罗马音。
+- **评论**：只读查看（热门 / 最新评论），暂不支持发布评论。
+- **音质**：128K / 192K / 320K / 无损；取流按用户音质设置逐级降级，无版权或解析不到播放地址的曲目自动跳过。
+- **曲目标签**：`dtoTrack` 输出 `original / cover / vip / paid / sq / hires`，由宿主渲染为 `原曲`、`翻唱`、`VIP`、`付费`、`SQ`、`Hi-Res` 小圆角 badge。
+- **纯 JavaScript**：脚本内置 UTF-8 / Base64 / MD5 / AES-CBC / RSA 等工具，无任何宿主扩展依赖；联网统一走宿主提供的 `musicHost.request`。
+
+## 支持的在线源
+
+| 在线源 | 标识 | 搜索 / 详情 | 登录 | 歌单 | 每日推荐 / 私人 FM | 排行榜 | 播客 / 听书 | 歌词 | 评论 | 音质 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **网易云音乐** | `netease` | ✅ | ✅ 扫码 / 手机号 / 短信 | ✅ | ✅ | ✅ | ✅ | ✅ 逐字 / 翻译 / 罗马音 | ✅（只读） | ✅ 128K / 192K / 320K / 无损 |
+
+说明：
+
+- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.18.10`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
+- 插件版本号口径为 `<日期>.<同日序号>`（同日递增，如 `2026.12.18.10`），与宿主「正式版只有日期 / debug 版 `.1`」的双通道版本号相互独立；Release tag 为 `netease-v<版本>`。
+- 歌曲能否播放取决于账号版权 / 会员状态；逐字歌词 / 翻译 / 罗马音与音质档位取决于在线源返回的数据。
+
+## 安装
+
+- 应用内「设置 → 插件管理」或插件页的「官方插件」卡片一键安装 / 更新：宿主会从本仓库最新 Release 下载 `netease.js` 并比较 `@version`。
+- 手动安装地址：<https://github.com/ciaotanjiajun/music-plugins/releases/latest/download/netease.js>
+- 也可以在播放器插件页「＋」里「从地址导入」或「从文件导入」该 `.js`（Android 走 SAF）。
+- 安装后落盘在宿主数据目录 `<数据根>/plugins/netease/`（`plugin.js` / `manifest.json` / `state.json`）；Windows 与 Android 完全同构。
+
+## 插件协议
+
+- 单文件 JavaScript，头部 JSDoc 声明 `@id` / `@name` / `@version` / `@description` / `@author` / `@capabilities` / `@updateUrl`；
+- 导出 `module.exports = { dispatch(method, params) }`；
+- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/music/blob/main/docs/PLUGIN_PROTOCOL.md)。
+- 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
+
+## 发布与 CI
+
+推送 `main` 后由 GitHub Actions（`.github/workflows/release-netease.yml`）自动执行：
 
 1. 读取 `plugins/netease/plugin.js` 头部的 `@version`；
 2. 创建或更新 tag 为 `netease-v<version>` 的 Release；
 3. 上传资产 `netease.js`（内容与 `plugins/netease/plugin.js` 完全一致）。
 
 宿主的「检查更新 / 一键更新」直接拉取 `releases/latest/download/netease.js` 并比较 `@version`。
+
+## 免责声明
+
+1. **用途限制**：本仓库及插件仅供技术研究学习及交流使用，严禁用于任何商业用途或非法牟利行为。
+2. **商标与版权**：文中提及的 网易云音乐 等商标及产品名称，其商标权与著作权均归其合法所有者所有。
+3. **第三方实现**：本插件与网易云音乐官方无任何隶属关系；在线接口为个人学习实现，不保证可用性与持续兼容，使用风险由使用者自行承担。
