@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.20.2
+ * @version 2026.12.20.3
  * @description 网易云音乐在线源 | 纯 JavaScript 插件「统一协议 v1」| Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.20.2';
+const PLUGIN_VERSION = '2026.12.20.3';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -628,6 +628,16 @@ function hasLoginCookie() { return Object.prototype.hasOwnProperty.call(cookies,
 function cookieHeader() {
   return Object.keys(cookies).map((k) => k + '=' + cookies[k]).join('; ');
 }
+function apiCookieHeader() {
+  const base = cookieHeader();
+  const extras = [];
+  if (!Object.prototype.hasOwnProperty.call(cookies, 'os')) extras.push('os=pc');
+  if (!Object.prototype.hasOwnProperty.call(cookies, 'appver')) {
+    extras.push('appver=1.5.0.75771');
+  }
+  if (!extras.length) return base;
+  return (base ? base + '; ' : '') + extras.join('; ');
+}
 function mergeCookieString(raw) {
   if (!raw || typeof raw !== 'string') return;
   for (const part of raw.split(';')) {
@@ -1171,11 +1181,12 @@ async function dispatch(method, p) {
         url: 'https://music.163.com/api/mv/detail?id=' + id + '&type=mp4',
         method: 'GET',
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-          'Referer': 'https://music.163.com/',
-          'Cookie': 'appver=1.5.0.75771; os=pc',
+          'User-Agent': UA,
+          'Referer': NCM_HOST + '/',
+          'Cookie': apiCookieHeader(),
         },
       });
+      captureCookies(asMap(resp.headers)['set-cookie']);
       let raw = {};
       try { raw = JSON.parse(resp.body || '{}'); } catch (_) {}
       if (toInt(resp.status, 0) !== 200 || toInt(raw.code, 0) !== 200) {
