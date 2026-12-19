@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.19.3
+ * @version 2026.12.19.4
  * @description 网易云音乐在线源 · 纯 JavaScript 插件（统一协议 v1），Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user,wiki
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.19.3';
+const PLUGIN_VERSION = '2026.12.19.4';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -447,6 +447,7 @@ function dtoComment(raw) {
   const m = asMap(raw);
   const user = asMap(m.user);
   return {
+    commentId: toStr(m.commentId),
     userId: toInt(user.userId),
     nickname: toStr(user.nickname, '匿名用户'),
     avatarUrl: toStr(user.avatarUrl),
@@ -761,15 +762,32 @@ const ncm = {
         ? json.data.comment : null);
     return raw ? dtoComment(raw) : null;
   },
+  async deleteSongComment(id, commentId) {
+    if (!hasLoginCookie()) {
+      throw new NcmError(301, '请先登录网易云账号后再撤回评论');
+    }
+    const cid = toStr(commentId).trim();
+    if (!cid) throw new NcmError(-1, '缺少评论 ID，无法撤回');
+    await weapi('resource/comments/delete', {
+      threadId: 'R_SO_4_' + id,
+      commentId: cid,
+      csrf_token: csrfToken(),
+    });
+    return true;
+  },
   async lyric(id) {
     const json = await weapi('song/lyric', {
-      id: String(id), lv: '-1', kv: '-1', tv: '-1',
+      id: String(id), lv: '-1', kv: '-1', tv: '-1', rv: '-1',
     });
     const pick = (key) => {
       const node = json[key];
       return node && typeof node === 'object' ? String(node.lyric || '') : '';
     };
-    return { lrc: pick('lrc'), tlyric: pick('tlyric') };
+    return {
+      lrc: pick('lrc'),
+      tlyric: pick('tlyric'),
+      romalrc: pick('romalrc'),
+    };
   },
   async search(keyword, type, limit, offset) {
     const payload = {
@@ -1015,7 +1033,11 @@ async function dispatch(method, p) {
     }
     case 'lyric.get': {
       const r = await ncm.lyric(i('id'));
-      return { lrc: r.lrc || '', translated: r.tlyric || '' };
+      return {
+        lrc: r.lrc || '',
+        translated: r.tlyric || '',
+        romaji: r.romalrc || '',
+      };
     }
     case 'fm.trash':
       await ncm.fmTrash(i('id'));
@@ -1110,6 +1132,10 @@ async function dispatch(method, p) {
     case 'comments.add': {
       const comment = await ncm.addSongComment(i('id'), s('content'));
       return { ok: true, comment };
+    }
+    case 'comments.delete': {
+      await ncm.deleteSongComment(i('id'), s('commentId'));
+      return { ok: true };
     }
 
     // 播客

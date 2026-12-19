@@ -31,7 +31,7 @@
 - **在线内容**：我的歌单 / 我喜欢的音乐 / 收藏歌单、歌单详情，新建 / 编辑 / 排序 / 删除歌单；每日推荐、私人 FM、排行榜、搜索（歌曲 / 歌单 / 播客）、关注、专辑与艺人详情。
 - **播客与听书**：推荐播客、节目列表。
 - **歌词**：逐字歌词、翻译、罗马音。
-- **评论**：查看热门 / 最新评论；登录后可发布评论（140 字以内，使用当前登录账号）。
+- **评论**：查看热门 / 最新评论；登录后可发布评论（140 字以内，使用当前登录账号），也可撤回自己发布的评论。
 - **音质**：128K / 192K / 320K / 无损；取流按用户音质设置逐级降级，无版权或解析不到播放地址的曲目自动跳过。
 - **曲目标签**：`dtoTrack` 输出 `original / cover / vip / paid / sq / hires`，由宿主渲染为 `原曲`、`翻唱`、`VIP`、`付费`、`SQ`、`Hi-Res` 小圆角 badge。
 - **纯 JavaScript**：脚本内置 UTF-8 / Base64 / MD5 / AES-CBC / RSA 等工具，无任何宿主扩展依赖；联网统一走宿主提供的 `musicHost.request`。
@@ -44,7 +44,7 @@
 
 说明：
 
-- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.19.2`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
+- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，版本 `2026.12.19.4`，`@capabilities`：`search, track, stream, lyric, playlist, recommend, podcast, auth, comment, artist, album, chart, user`。
 - 插件版本号口径与主程序一致，分正式版 / 测试版双通道：正式版 `YYYY.MM.DD`（只有日期，如 `2026.12.19`），发普通 GitHub Release（tag `netease-v<版本>`，附 `netease.js`，作为 Latest）；测试版 `YYYY.MM.DD.N`（日期后加 `.N`，表示当天第 N 版，如 `2026.12.19.2`），发 **Pre-release**（`prerelease=true`，同样附 `netease.js`，不影响 Latest）。`handshake` 返回的 `plugin.version` 与头部 `@version` 同源（脚本内 `PLUGIN_VERSION` 常量）。
 - 歌曲能否播放取决于账号版权 / 会员状态；逐字歌词 / 翻译 / 罗马音与音质档位取决于在线源返回的数据。
 
@@ -59,7 +59,7 @@
 
 - 单文件 JavaScript，头部 JSDoc 声明 `@id` / `@name` / `@version` / `@description` / `@author` / `@capabilities` / `@updateUrl`；
 - 导出 `module.exports = { dispatch(method, params) }`；
-- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get` / `comments.add`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get` / `comments.add` / `comments.delete`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
 - 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/music/blob/main/docs/PLUGIN_PROTOCOL.md)。
 - 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
 
