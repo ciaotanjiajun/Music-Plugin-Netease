@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.19.5
+ * @version 2026.12.19.6
  * @description 网易云音乐在线源 · 纯 JavaScript 插件（统一协议 v1），Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user,wiki
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.19.5';
+const PLUGIN_VERSION = '2026.12.19.6';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -775,10 +775,12 @@ const ncm = {
     });
     return true;
   },
-  async lyric(id) {
-    const json = await weapi('song/lyric', {
-      id: String(id), lv: '-1', kv: '-1', tv: '-1', rv: '-1',
-    });
+  async lyric(id, withRomaji = true) {
+    // 网易云带 rv=-1 会额外生成 romalrc，首包明显变慢（实测日语歌约 150ms → 600ms）。
+    // 主程序首屏先不带 rv 快速拉原文+译文，用户切到「音」时再带 withRomaji 补拉罗马音。
+    const payload = { id: String(id), lv: '-1', kv: '-1', tv: '-1' };
+    if (withRomaji) payload.rv = '-1';
+    const json = await weapi('song/lyric', payload);
     const pick = (key) => {
       const node = json[key];
       return node && typeof node === 'object' ? String(node.lyric || '') : '';
@@ -786,7 +788,7 @@ const ncm = {
     return {
       lrc: pick('lrc'),
       tlyric: pick('tlyric'),
-      romalrc: pick('romalrc'),
+      romalrc: withRomaji ? pick('romalrc') : '',
     };
   },
   async search(keyword, type, limit, offset) {
@@ -1038,7 +1040,13 @@ async function dispatch(method, p) {
       return out;
     }
     case 'lyric.get': {
-      const r = await ncm.lyric(i('id'));
+      // 老主程序不传 withRomaji：沿用旧行为默认带罗马音；新主程序首屏传 false 提速，
+      // 切「音」时传 true 按需补拉。
+      const wantRomaji = p.withRomaji === undefined
+        ? true
+        : (p.withRomaji === true || p.withRomaji === 1 ||
+          p.withRomaji === '1' || p.withRomaji === 'true');
+      const r = await ncm.lyric(i('id'), wantRomaji);
       return {
         lrc: r.lrc || '',
         translated: r.tlyric || '',
