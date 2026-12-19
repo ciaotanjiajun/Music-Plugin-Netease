@@ -28,7 +28,7 @@
 ## 特性概览
 
 - **登录**：扫码登录（二维码过期自动换码）/ 手机号 + 密码 / 短信验证码；Cookie 会话持久化。
-- **在线内容**：我的歌单 / 我喜欢的音乐 / 收藏歌单、歌单详情，新建 / 编辑 / 排序 / 删除歌单；每日推荐、私人 FM、排行榜、搜索（歌曲 / 歌单 / 播客）、关注、专辑与艺人详情。
+- **在线内容**：我的歌单 / 我喜欢的音乐 / 收藏歌单、歌单详情，新建 / 编辑 / 排序 / 删除歌单；每日推荐、私人 FM、排行榜、搜索（歌曲 / 歌手 / 用户 / 歌单 / 播客）、关注、专辑与艺人详情、歌曲 MV 详情。
 - **播客与听书**：推荐播客、节目列表。
 - **歌词**：逐字歌词、翻译、罗马音。
 - **评论**：查看热门 / 最新评论；登录后可发布评论（140 字以内，使用当前登录账号），也可撤回自己发布的评论。播客页提供推荐节目，并在「我的播客」展示当前账号订阅的播客。
@@ -59,7 +59,7 @@
 
 - 单文件 JavaScript，头部 JSDoc 声明 `@id` / `@name` / `@version` / `@description` / `@author` / `@capabilities` / `@updateUrl`；
 - 导出 `module.exports = { dispatch(method, params) }`；
-- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get` / `comments.add` / `comments.delete`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.artists` / `search.users` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get` / `comments.add` / `comments.delete`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
 - 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/music/blob/main/docs/PLUGIN_PROTOCOL.md)。
 - 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
 
