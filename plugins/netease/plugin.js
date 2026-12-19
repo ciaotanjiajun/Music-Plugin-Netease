@@ -1,8 +1,8 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.19.6
- * @description 网易云音乐在线源 · 纯 JavaScript 插件（统一协议 v1），Windows / Android 共用同一份脚本
+ * @version 2026.12.20.1
+ * @description 网易云音乐在线源 | 纯 JavaScript 插件「统一协议 v1」| Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user,wiki
  * @updateUrl https://github.com/ciaotanjiajun/music-plugin-netease/releases/latest/download/netease.js
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.19.6';
+const PLUGIN_VERSION = '2026.12.20.1';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -523,6 +523,60 @@ function dtoPodcastShow(raw) {
   };
 }
 
+function dtoRecentVoice(item) {
+  const m = asMap(item);
+  let p = m;
+  for (const k of ['program', 'voice', 'resource', 'song']) {
+    const v = asMap(m[k]);
+    if (Object.keys(v).length) { p = v; break; }
+  }
+  const main = asMap(p.mainSong);
+  const simple = asMap(p.simpleSong);
+  const al = asMap(simple.al !== undefined ? simple.al : simple.album);
+  const radioRaw = p.radio !== undefined ? p.radio : (p.dj !== undefined ? p.dj : m.radio);
+  const radio = asMap(radioRaw);
+  const id = toInt(main.id, toInt(p.mainSongId,
+    toInt(p.id, toInt(simple.id))));
+  const name = toStr(p.name, toStr(m.name, toStr(main.name, toStr(simple.name))));
+  const cover = toStr(p.coverUrl, toStr(p.picUrl, toStr(p.coverImgUrl,
+    toStr(al.picUrl, toStr(main.picUrl, toStr(main.coverUrl))))));
+  const duration = toInt(p.duration, toInt(p.durationMs,
+    toInt(main.duration, toInt(simple.dt))));
+  let showId = toInt(radio.id, toInt(p.radioId, toInt(m.radioId)));
+  if (!showId) showId = toInt(asMap(p.artist).id, toInt(p.artistId));
+  let showName = toStr(radio.name, toStr(p.radioName, toStr(m.showName,
+    toStr(asMap(m.radio).name, toStr(p.artistName, toStr(asMap(p.artist).name))))));
+  if (!showName && typeof p.artist === 'string') showName = p.artist.trim();
+  if (!showName && Array.isArray(p.artists) && p.artists.length) {
+    showName = toStr(asMap(p.artists[0]).name);
+  }
+  if (!id || !name) return null;
+  const label = showName || '听书';
+  return {
+    showId,
+    showName: showName,
+    song: {
+      id,
+      name,
+      artists: [{ id: showId, name: label }],
+      albumId: showId,
+      albumName: showName,
+      coverUrl: cover,
+      durationMs: duration,
+    },
+  };
+}
+function recentVoiceItems(json) {
+  const root = asMap(json);
+  const data = asMap(root.data);
+  if (Array.isArray(data.list)) return data.list;
+  if (Array.isArray(root.list)) return root.list;
+  if (Array.isArray(data.items)) return data.items;
+  const inner = asMap(data.data);
+  if (Array.isArray(inner.list)) return inner.list;
+  return [];
+}
+
 // ---------------------------------------------------------------------------
 // 网易云客户端（cookie / weapi / 登录 / 内容）
 // ---------------------------------------------------------------------------
@@ -615,9 +669,9 @@ function loginWithCookie(raw) {
   }
 }
 
-async function weapi(path, payload) {
+async function weapiAt(urlPath, payload) {
   const body = weapiEncrypt(payload || {});
-  const url = NCM_HOST + '/weapi/' + path + '?csrf_token=' + encodeURIComponent(csrfToken());
+  const url = NCM_HOST + urlPath + '?csrf_token=' + encodeURIComponent(csrfToken());
   const resp = await httpRequest({
     url,
     method: 'POST',
@@ -637,19 +691,24 @@ async function weapi(path, payload) {
   try {
     json = JSON.parse(resp.body);
   } catch (e) {
-    throw new NcmError(-1, '响应不是合法 JSON（HTTP ' + toInt(resp.status) + '）');
+    throw new NcmError(-1, '响应不是合法 JSON | HTTP ' + toInt(resp.status));
   }
   const code = toInt(json.code, -1);
   if (json.cookie && typeof json.cookie === 'string' && json.cookie) {
     mergeCookieString(json.cookie);
   }
-  hostLog(path + ' code=' + code + ' msg=' + (json.msg || json.message || '-'));
+  hostLog(urlPath + ' code=' + code + ' msg=' + (json.msg || json.message || '-'));
   const allowed = [200, 800, 801, 802, 803];
   if (allowed.indexOf(code) < 0) {
     throw new NcmError(code,
       String(json.msg || json.message || ('接口请求失败(code=' + code + ')')), json);
   }
   return json;
+}
+
+
+async function weapi(path, payload) {
+  return weapiAt('/weapi/' + path, payload);
 }
 
 const ncm = {
@@ -915,6 +974,12 @@ const ncm = {
     });
     return asList(json.djRadios);
   },
+  async recentVoices(limit) {
+    const json = await weapiAt('/api/play-record/voice/list', {
+      limit: String(limit),
+    });
+    return json;
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -1175,6 +1240,13 @@ async function dispatch(method, p) {
     case 'podcast.subscribed': {
       const list = await ncm.djSubed(i('limit', 30), i('offset'));
       return list.filter((e) => e && typeof e === 'object').map(dtoPodcastShow);
+    }
+    case 'podcast.recentVoices': {
+      const json = await ncm.recentVoices(i('limit', 50));
+      return recentVoiceItems(json)
+        .filter((e) => e && typeof e === 'object')
+        .map(dtoRecentVoice)
+        .filter((e) => e !== null);
     }
 
     // 用户 / 社交
