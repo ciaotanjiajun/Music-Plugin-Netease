@@ -5,7 +5,7 @@
  * @description 网易云音乐在线源 | 纯 JavaScript 插件「统一协议 v1」 | Windows | Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
- * @updateUrl https://github.com/ciaotanjiajun/MusicPluginNetease/releases/latest/download/netease.js
+ * @updateUrl https://github.com/ciaotanjiajun/Music-Plugin-Netease/releases/latest/download/netease.js
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
