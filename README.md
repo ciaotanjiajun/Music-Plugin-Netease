@@ -1,22 +1,22 @@
-# 网易云插件 · music-plugin-netease
+# 网易云插件 | MusicPluginNetease
 
-**「音乐」播放器的网易云音乐在线源插件仓库**：与主程序仓库 [`ciaotanjiajun/music`](https://github.com/ciaotanjiajun/music) 完全分离，只维护网易云音乐（`netease`）这一个在线源，源码位于 `plugins/netease/plugin.js`。单文件 JavaScript，同一份脚本在 Windows 与 Android 宿主（QuickJS 运行时）上运行。
+**「音乐」播放器的网易云音乐在线源插件仓库**：与主程序仓库 [`ciaotanjiajun/Music`](https://github.com/ciaotanjiajun/Music) 完全分离，只维护网易云音乐「`netease`」这一个在线源，源码位于 `plugins/netease/plugin.js`。单文件 JavaScript，同一份脚本在 Windows 与 Android 宿主「QuickJS 运行时」上运行。
 
-其他在线源不在本仓库——以后每加一个源就单独建一个插件仓库，互不牵连。
+其他在线源不在本仓库 | 以后每加一个源就单独建一个插件仓库，互不牵连。
 
-在线源在这里描述自己——有什么能力、数据从哪来、有哪些限制；主程序 README 只讲宿主与插件框架。
+在线源在这里描述自己 | 有什么能力、数据从哪来、有哪些限制；主程序 README 只讲宿主与插件框架。
 
 > [!IMPORTANT]
 > ### 免责与分发来源声明
 >
 > 1. **零中转服务器**：本仓库只分发 JavaScript 插件脚本，**不设立、不运营、不持有任何用于存储、托管或分发音乐内容、歌词、封面或播放流的服务器**。
-> 2. **数据源直连**：插件在运行时由用户自有账号**直接向对应在线源（当前为网易云音乐）请求**曲目信息、封面、歌词与音频流；登录态只保存在用户本机（宿主数据目录 `<数据根>/plugins/<id>/state.json`）。
+> 2. **数据源直连**：插件在运行时由用户自有账号**直接向对应在线源「当前为网易云音乐」请求**曲目信息、封面、歌词与音频流；登录态只保存在用户本机「宿主数据目录 `<数据根>/plugins/<id>/state.json`」。
 > 3. **原包与安全**：插件不对在线源返回的任何内容做二次打包、注入或篡改。
 > 4. **版权与合规**：所有音乐、封面、歌词、商标的版权均归各自权利人所有。用户需自行判断使用场景的合法性，并遵守在线源的服务条款与版权规范。本仓库与插件均与网易云音乐官方无任何隶属关系。
 
 ## 目录
 
-- [网易云插件 · music-plugin-netease](#网易云插件--music-plugin-netease)
+- [网易云插件 | MusicPluginNetease](#网易云插件--musicpluginnetease)
   - [目录](#目录)
   - [特性概览](#特性概览)
   - [支持的在线源](#支持的在线源)
@@ -27,45 +27,45 @@
 
 ## 特性概览
 
-- **登录**：扫码登录（二维码过期自动换码）/ 手机号 + 密码 / 短信验证码；Cookie 会话持久化。
-- **在线内容**：我的歌单 / 我喜欢的音乐 / 收藏歌单、歌单详情，新建 / 编辑 / 排序 / 删除歌单；每日推荐、私人 FM、排行榜、搜索（歌曲 / 歌手 / 用户 / 歌单 / 播客）、关注、专辑与艺人详情、歌曲 MV 详情。
+- **登录**：扫码登录「二维码过期自动换码」/ 手机号 + 密码 | 短信验证码；Cookie 会话持久化。
+- **在线内容**：我的歌单 | 我喜欢的音乐 | 收藏歌单、歌单详情，新建 | 编辑 | 排序 | 删除歌单；每日推荐、私人 FM、排行榜、搜索「歌曲 | 歌手 | 用户 | 歌单 | 播客」、关注、专辑与艺人详情、歌曲 MV 详情。
 - **播客与听书**：推荐播客、节目列表。
 - **歌词**：逐字歌词、翻译、罗马音。
-- **评论**：查看热门 / 最新评论；登录后可发布评论（140 字以内，使用当前登录账号），也可撤回自己发布的评论。播客页提供推荐节目，并在「我的播客」展示当前账号订阅的播客。
-- **音质**：128K / 192K / 320K / 无损；取流按用户音质设置逐级降级，无版权或解析不到播放地址的曲目自动跳过。
+- **评论**：查看热门 | 最新评论；登录后可发布评论「140 字以内，使用当前登录账号」，也可撤回自己发布的评论。播客页提供推荐节目，并在「我的播客」展示当前账号订阅的播客。
+- **音质**：128K | 192K | 320K | 无损；取流按用户音质设置逐级降级，无版权或解析不到播放地址的曲目自动跳过。
 - **曲目标签**：`dtoTrack` 输出 `original / cover / vip / paid / sq / hires`，由宿主渲染为 `原曲`、`翻唱`、`VIP`、`付费`、`SQ`、`Hi-Res` 小圆角 badge。
-- **纯 JavaScript**：脚本内置 UTF-8 / Base64 / MD5 / AES-CBC / RSA 等工具，无任何宿主扩展依赖；联网统一走宿主提供的 `musicHost.request`。
+- **纯 JavaScript**：脚本内置 UTF-8 | Base64 | MD5 | AES-CBC | RSA 等工具，无任何宿主扩展依赖；联网统一走宿主提供的 `musicHost.request`。
 
 ## 支持的在线源
 
-| 在线源 | 标识 | 搜索 / 详情 | 登录 | 歌单 | 每日推荐 / 私人 FM | 排行榜 | 播客 / 听书 | 歌词 | 评论 | 音质 |
+| 在线源 | 标识 | 搜索 \| 详情 | 登录 | 歌单 | 每日推荐 \| 私人 FM | 排行榜 | 播客 \| 听书 | 歌词 | 评论 | 音质 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **网易云音乐** | `netease` | ✅ | ✅ 扫码 / 手机号 / 短信 | ✅ | ✅ | ✅ | ✅ | ✅ 逐字 / 翻译 / 罗马音 | ✅ 查看 / 发布 | ✅ 128K / 192K / 320K / 无损 |
+| **网易云音乐** | `netease` | ✅ | ✅ 扫码 \| 手机号 \| 短信 | ✅ | ✅ | ✅ | ✅ | ✅ 逐字 \| 翻译 \| 罗马音 | ✅ 查看 \| 发布 | ✅ 128K \| 192K \| 320K \| 无损 |
 
 说明：
 
 - 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，`@capabilities`：`search, track, stream, lyric, playlist, recommend, fm, podcast, auth, comment, artist, album, chart, user, wiki, mv`。
 - 插件分正式版 | 测试版双通道，随宿主「设置 → 更新渠道」切换；稳定版只接收正式版本，测试版可额外接收测试版更新。
-- 歌曲能否播放取决于账号版权 / 会员状态；逐字歌词 / 翻译 / 罗马音与音质档位取决于在线源返回的数据。
+- 歌曲能否播放取决于账号版权 | 会员状态；逐字歌词 | 翻译 | 罗马音与音质档位取决于在线源返回的数据。
 
 ## 安装
 
-- 应用内「设置 → 插件管理」或插件页的「官方插件」卡片一键安装 / 更新：宿主会从本仓库最新 Release 下载 `netease.js` 并比较 `@version`。
-- 手动安装地址：<https://github.com/ciaotanjiajun/music-plugin-netease/releases/latest/download/netease.js>
-- 也可以在播放器插件页「＋」里「从地址导入」或「从文件导入」该 `.js`（Android 走 SAF）。
-- 安装后落盘在宿主数据目录 `<数据根>/plugins/netease/`（`plugin.js` / `manifest.json` / `state.json`）；Windows 与 Android 完全同构。
+- 应用内「设置 → 插件管理」或插件页的「官方插件」卡片一键安装 | 更新：宿主会从本仓库最新 Release 下载 `netease.js` 并比较 `@version`。
+- 手动安装地址：<https://github.com/ciaotanjiajun/MusicPluginNetease/releases/latest/download/netease.js>
+- 也可以在播放器插件页「＋」里「从地址导入」或「从文件导入」该 `.js`「Android 走 SAF」。
+- 安装后落盘在宿主数据目录 `<数据根>/plugins/netease/`「`plugin.js` | `manifest.json` | `state.json`」；Windows 与 Android 完全同构。
 
 ## 插件协议
 
-- 单文件 JavaScript，头部 JSDoc 声明 `@id` / `@name` / `@version` / `@description` / `@author` / `@capabilities` / `@updateUrl`；
+- 单文件 JavaScript，头部 JSDoc 声明 `@id` | `@name` | `@version` | `@description` | `@author` | `@capabilities` | `@updateUrl`；
 - 导出 `module.exports = { dispatch(method, params) }`；
-- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`（`qr.create` / `qr.poll` / `login.cookie` / `login.phone` / `login.sms` / `sms.send` / `state` / `account` / `logout`）、`search.tracks` / `search.artists` / `search.users` / `search.playlists` / `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` / `recommend.fm` / `recommend.playlists`、`podcast.recommend` / `podcast.episodes`、`charts.list`、`comments.get` / `comments.add` / `comments.delete`、`artist.detail` / `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
-- 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/music/blob/main/docs/PLUGIN_PROTOCOL.md)。
+- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`「`qr.create` | `qr.poll` | `login.cookie` | `login.phone` | `login.sms` | `sms.send` | `state` | `account` | `logout`」、`search.tracks` | `search.artists` | `search.users` | `search.playlists` | `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` | `recommend.fm` | `recommend.playlists`、`podcast.recommend` | `podcast.episodes`、`charts.list`、`comments.get` | `comments.add` | `comments.delete`、`artist.detail` | `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/Music/blob/main/docs/PLUGIN_PROTOCOL.md)。
 - 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
 
 ## 发布与 CI
 
-推送 `main` 后由 GitHub Actions 自动发布，产物为 `netease.js`（内容与 `plugins/netease/plugin.js` 完全一致）。正式版发布为普通 Release，测试版发布为 Pre-release；宿主的「检查更新」与「一键更新」只接收正式版本。测试版仅供手动下载与测试，不进入正式版在线更新通道。
+推送 `main` 后由 GitHub Actions 自动发布，产物为 `netease.js`「内容与 `plugins/netease/plugin.js` 完全一致」。正式版发布为普通 Release，测试版发布为 Pre-release；宿主的「检查更新」与「一键更新」只接收正式版本。测试版仅供手动下载与测试，不进入正式版在线更新通道。
 
 ## 免责声明
 
