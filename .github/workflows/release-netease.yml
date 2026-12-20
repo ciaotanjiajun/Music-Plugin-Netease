@@ -50,7 +50,14 @@ jobs:
           cp plugins/netease/plugin.js netease.js
           sha=$(sha256sum netease.js | awk '{print $1}')
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" netease.js --clobber
+            # 已发布版本不可覆盖：同一 tag 下 netease.js 必须与已上传资产字节一致；
+            # 摘要不同说明改了 plugin.js 却没升 @version，直接失败，禁止静默覆盖已发布产物。
+            existing=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq '.assets[] | select(.name == "netease.js") | .digest' | sed 's/^sha256://')
+            if [ "$existing" != "$sha" ]; then
+              echo "::error::${tag} 已发布，且已上传的 netease.js 与本次构建摘要不同（现有 ${existing:-<无>} / 本次 ${sha}）。已发布版本不可覆盖：请递增 plugins/netease/plugin.js 的 @version 后重新推送。"
+              exit 1
+            fi
+            echo "${tag} 已发布且摘要一致（${sha}），无需重新上传。"
             if [ "$pre_flag" = "true" ]; then
               gh release edit "$tag" --prerelease >/dev/null
             fi
