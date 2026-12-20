@@ -1,16 +1,16 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.20.3
+ * @version 2026.12.20.4
  * @description 网易云音乐在线源 | 纯 JavaScript 插件「统一协议 v1」| Windows / Android 共用同一份脚本
  * @author ciaotanjiajun
- * @capabilities search,track,stream,lyric,playlist,recommend,podcast,auth,comment,artist,album,chart,user,wiki,mv
+ * @capabilities search,track,stream,lyric,playlist,recommend,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
  * @updateUrl https://github.com/ciaotanjiajun/music-plugin-netease/releases/latest/download/netease.js
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.20.3';
+const PLUGIN_VERSION = '2026.12.20.4';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -1006,7 +1006,7 @@ function page(items, total, offset, limit) {
 }
 
 const CAPABILITIES = [
-  'search', 'track', 'stream', 'lyric', 'playlist', 'recommend', 'podcast',
+  'search', 'track', 'stream', 'lyric', 'playlist', 'recommend', 'fm', 'podcast',
   'auth', 'comment', 'artist', 'album', 'chart', 'user', 'wiki', 'mv',
 ];
 
