@@ -60,6 +60,7 @@
 - 单文件 JavaScript，头部 JSDoc 声明 `@id` | `@name` | `@version` | `@description` | `@author` | `@capabilities` | `@updateUrl`；
 - 导出 `module.exports = { dispatch(method, params) }`；
 - 当前 `netease` 插件实现的方法：`handshake`、`auth.*`「`qr.create` | `qr.poll` | `login.cookie` | `login.phone` | `login.sms` | `sms.send` | `state` | `account` | `logout`」、`search.tracks` | `search.artists` | `search.users` | `search.playlists` | `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` | `recommend.fm` | `recommend.playlists`、`podcast.recommend` | `podcast.episodes`、`charts.list`、`comments.get` | `comments.add` | `comments.delete`、`artist.detail` | `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- `lyric.get` 入参 `{id, withRomaji}`，返回 `{lrc, translated, romaji, yrc, ytlrc, yromalrc}`：`lrc` / `translated` / `romaji` 为行级原文 / 译文 / 罗马音；`yrc` / `ytlrc` / `yromalrc` 为逐字歌词（YRC）原文 / 逐字译文 / 逐字罗马音，在线源没有逐字歌词时明确返回空字符串，由宿主回退按行线性进度。
 - 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/Music/blob/main/docs/PLUGIN_PROTOCOL.md)。
 - 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
 

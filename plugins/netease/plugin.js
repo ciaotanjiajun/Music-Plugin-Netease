@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.21
+ * @version 2026.12.24.1
  * @description 网易云音乐在线源 | 纯 JavaScript 插件「统一协议 v1」 | Windows | Android 共用同一份脚本
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.21';
+const PLUGIN_VERSION = '2026.12.24.1';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -848,7 +848,8 @@ const ncm = {
   async lyric(id, withRomaji = true) {
     // 网易云带 rv=-1 会额外生成 romalrc，首包明显变慢（实测日语歌约 150ms → 600ms）。
     // 主程序首屏先不带 rv 快速拉原文+译文，用户切到「音」时再带 withRomaji 补拉罗马音。
-    const payload = { id: String(id), lv: '-1', kv: '-1', tv: '-1' };
+    // 带 yv=-1 时会同时返回逐字歌词 yrc、逐字译文 ytlrc、逐字罗马音 yromalrc（实测不增加首包时延，3 次中位 60~80ms）。
+    const payload = { id: String(id), lv: '-1', kv: '-1', tv: '-1', yv: '-1' };
     if (withRomaji) payload.rv = '-1';
     const json = await weapi('song/lyric', payload);
     const pick = (key) => {
@@ -859,6 +860,9 @@ const ncm = {
       lrc: pick('lrc'),
       tlyric: pick('tlyric'),
       romalrc: withRomaji ? pick('romalrc') : '',
+      yrc: pick('yrc'),
+      ytlrc: pick('ytlrc'),
+      yromalrc: pick('yromalrc'),
     };
   },
   async search(keyword, type, limit, offset) {
@@ -1127,6 +1131,10 @@ async function dispatch(method, p) {
         lrc: r.lrc || '',
         translated: r.tlyric || '',
         romaji: r.romalrc || '',
+        // 逐字歌词（网易云 YRC）：无逐字数据时明确返回空串，宿主回退按行线性进度。
+        yrc: r.yrc || '',
+        ytlrc: r.ytlrc || '',
+        yromalrc: r.yromalrc || '',
       };
     }
     case 'fm.trash':
