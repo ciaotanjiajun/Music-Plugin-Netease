@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.25.1
+ * @version 2026.12.26
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.25.1';
+const PLUGIN_VERSION = '2026.12.26';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
