@@ -1,16 +1,16 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.25
+ * @version 2026.12.25.1
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
- * @capabilities search,track,stream,lyric,playlist,recommend,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
+ * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
  * @updateUrl https://github.com/ciaotanjiajun/Music-Plugin-Netease/releases/latest/download/netease.js
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.25';
+const PLUGIN_VERSION = '2026.12.25.1';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -672,12 +672,15 @@ function captureCookies(setCookie) {
 function loginWithCookie(raw) {
   const text = (raw || '').trim();
   if (!text) return;
-  if (text.indexOf('=') < 0) {
+  // 只有整串 Cookie「含多个键值对，或以 MUSIC_U= 开头」才按键值对解析；
+  // 直接粘贴的 MUSIC_U 值即使末尾带 = 补位，也按单字段值保存。
+  const isPairList = text.indexOf(';') >= 0 || /^MUSIC_U\s*=/i.test(text);
+  if (!isPairList) {
     cookies['MUSIC_U'] = text;
-    saveCookies();
   } else {
     mergeCookieString(text);
   }
+  saveCookies();
 }
 
 async function weapiAt(urlPath, payload) {
@@ -1010,8 +1013,8 @@ function page(items, total, offset, limit) {
 }
 
 const CAPABILITIES = [
-  'search', 'track', 'stream', 'lyric', 'playlist', 'recommend', 'fm', 'podcast',
-  'auth', 'comment', 'artist', 'album', 'chart', 'user', 'wiki', 'mv',
+  'search', 'track', 'stream', 'lyric', 'playlist', 'recommend', 'recommend.daily', 'fm',
+  'podcast', 'auth', 'comment', 'artist', 'album', 'chart', 'user', 'wiki', 'mv',
 ];
 
 async function dispatch(method, p) {
@@ -1034,6 +1037,20 @@ async function dispatch(method, p) {
     // 账号
     case 'auth.state':
       return { hasSession: hasLoginCookie(), loggedIn: hasLoginCookie() };
+    case 'auth.cookie.help':
+      return {
+        mode: 'single',
+        fields: ['MUSIC_U'],
+        summary: '填写 MUSIC_U 值即可 | 也可以粘贴整串 Cookie',
+        steps: ['登录 music.163.com → F12 → 应用 / Application → Cookies → 复制 / Copy MUSIC_U 的值'],
+        placeholder: 'MUSIC_U 值 | 整串 Cookie',
+      };
+    case 'auth.cookie.export': {
+      if (!hasLoginCookie() || !cookieHeader()) {
+        throw new NcmError(-1, '当前未登录，无法导出 Cookie');
+      }
+      return { cookie: cookieHeader() };
+    }
     case 'auth.account':
       return dtoAccount(await ncm.account());
     case 'auth.qr.create': {
@@ -1057,7 +1074,7 @@ async function dispatch(method, p) {
       };
     }
     case 'auth.login.cookie':
-      loginWithCookie(s('raw'));
+      loginWithCookie(s('raw') || s('cookie'));
       return { ok: hasLoginCookie() };
     case 'auth.login.phone':
       await ncm.phoneLogin(s('phone'), s('password'));

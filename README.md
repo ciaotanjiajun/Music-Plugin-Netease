@@ -27,7 +27,7 @@
 
 ## 特性概览
 
-- **登录**：扫码登录「二维码过期自动换码」/ 手机号 + 密码 | 短信验证码；Cookie 会话持久化。
+- **登录**：扫码登录「二维码过期自动换码」/ 手机号 + 密码 | 短信验证码 / Cookie 登录；会话 Cookie 持久化，支持导出当前账号完整 Cookie 供备份与再登录。
 - **在线内容**：我的歌单 | 我喜欢的音乐 | 收藏歌单、歌单详情，新建 | 编辑 | 排序 | 删除歌单；每日推荐、私人 FM、排行榜、搜索「歌曲 | 歌手 | 用户 | 歌单 | 播客」、关注、专辑与艺人详情、歌曲 MV 详情。
 - **播客与听书**：推荐播客、节目列表。
 - **歌词**：逐字歌词、翻译、罗马音。
@@ -44,7 +44,7 @@
 
 说明：
 
-- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，`@capabilities`：`search, track, stream, lyric, playlist, recommend, fm, podcast, auth, comment, artist, album, chart, user, wiki, mv`。
+- 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，`@capabilities`：`search, track, stream, lyric, playlist, recommend, recommend.daily, fm, podcast, auth, comment, artist, album, chart, user, wiki, mv`。
 - 插件分正式版 | 测试版双通道，随宿主「设置 → 更新渠道」切换；稳定版只接收正式版本，测试版可额外接收测试版更新。
 - 歌曲能否播放取决于账号版权 | 会员状态；逐字歌词 | 翻译 | 罗马音与音质档位取决于在线源返回的数据。
 
@@ -59,7 +59,8 @@
 
 - 单文件 JavaScript，头部 JSDoc 声明 `@id` | `@name` | `@version` | `@description` | `@author` | `@capabilities` | `@updateUrl`；
 - 导出 `module.exports = { dispatch(method, params) }`；
-- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`「`qr.create` | `qr.poll` | `login.cookie` | `login.phone` | `login.sms` | `sms.send` | `state` | `account` | `logout`」、`search.tracks` | `search.artists` | `search.users` | `search.playlists` | `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` | `recommend.fm` | `recommend.playlists`、`podcast.recommend` | `podcast.episodes`、`charts.list`、`comments.get` | `comments.add` | `comments.delete`、`artist.detail` | `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- 当前 `netease` 插件实现的方法：`handshake`、`auth.*`「`qr.create` | `qr.poll` | `cookie.help` | `cookie.export` | `login.cookie` | `login.phone` | `login.sms` | `sms.send` | `state` | `account` | `logout`」、`search.tracks` | `search.artists` | `search.users` | `search.playlists` | `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` | `recommend.fm` | `recommend.playlists`、`podcast.recommend` | `podcast.episodes`、`charts.list`、`comments.get` | `comments.add` | `comments.delete`、`artist.detail` | `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
+- `auth.cookie.help` 返回 Cookie 登录说明 `{mode: 'single', fields: ['MUSIC_U'], summary, steps, placeholder}`；`auth.cookie.export` 在已登录时返回 `{cookie}` 当前账号完整 Cookie 字符串，可直接传给 `auth.login.cookie`，未登录时报「当前未登录，无法导出 Cookie」；登录成功持久化 Cookie，退出登录清空，日志不打印完整 Cookie。
 - `lyric.get` 入参 `{id, withRomaji}`，返回 `{lrc, translated, romaji, yrc, ytlrc, yromalrc}`：`lrc` / `translated` / `romaji` 为行级原文 / 译文 / 罗马音；`yrc` / `ytlrc` / `yromalrc` 为逐字歌词（YRC）原文 / 逐字译文 / 逐字罗马音，在线源没有逐字歌词时明确返回空字符串，由宿主回退按行线性进度。
 - 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/Music/blob/main/docs/PLUGIN_PROTOCOL.md)。
 - 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
