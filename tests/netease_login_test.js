@@ -154,9 +154,9 @@ function assertLoginHeaders(opts, expectedDeviceId) {
   {
     const h = makePlugin(async () => { throw new Error('no network expected'); });
     const hs = await h.plugin.dispatch('handshake', {});
-    assert.strictEqual(headerVersion, '2026.12.24.6', 'unexpected header version: ' + headerVersion);
-    assert.strictEqual(hs.plugin.version, '2026.12.24.6');
-    ok('handshake version is 2026.12.24.6');
+    assert.strictEqual(headerVersion, '2026.12.24.7', 'unexpected header version: ' + headerVersion);
+    assert.strictEqual(hs.plugin.version, '2026.12.24.7');
+    ok('handshake version is 2026.12.24.7');
   }
 
   // 2. 扫码创建/轮询使用 type=1，二维码 URL 含 chainId，deviceId 持久化并跨实例复用
@@ -343,14 +343,20 @@ function assertLoginHeaders(opts, expectedDeviceId) {
     ok('sms captcha login uses EAPI, captures token and reuses sms deviceId');
   }
 
-  // 7. 8821 / 要求更新版本映射为可读提示，原始错误码与文案写入日志但不泄露 Cookie
+  // 7. 风控码与风控文案统一映射，日志保留请求路径、原始 code 和 msg，版本提示不混入风控提示
   {
+    const RISK_MESSAGE = '网易云风控拦截，请暂停尝试并稍后再试，或改用扫码 / Cookie 登录';
     const secretCookie = 'super-secret-music-u';
+    let eapiMode = '8821';
     const h = makePlugin(async (opts) => {
       if (opts.url === 'https://interface.music.163.com/eapi/w/login/cellphone') {
-        return json({ code: 8821, msg: '需要行为验证码验证' });
+        if (eapiMode === '8821') return json({ code: 8821, msg: '需要行为验证码验证' });
+        return json({ code: 8822, msg: '当前登录存在安全风险，请稍后再试' });
       }
       if (opts.url === 'https://interface.music.163.com/weapi/sms/captcha/sent') {
+        return json({ code: 503, msg: '本次操作已拦截，请稍后再试' });
+      }
+      if (opts.url.includes('/weapi/login/qrcode/unikey')) {
         return json({ code: 500, msg: '当前版本过低，请更新版本后重试' });
       }
       throw new Error('unexpected request: ' + opts.url);
@@ -362,31 +368,102 @@ function assertLoginHeaders(opts, expectedDeviceId) {
     } catch (e) { err1 = e; }
     assert.ok(err1, '8821 should reject');
     assert.strictEqual(err1.code, 8821);
-    assert.ok(err1.message.includes('登录校验'), '8821 should be mapped to clear login prompt');
-    assert.ok(!err1.message.includes('8821'), 'mapped message should not expose raw code');
-    assert.ok(!err1.message.includes('行为验证码'), 'mapped message should not expose raw error');
+    assert.strictEqual(err1.message, RISK_MESSAGE, '8821 should map to risk-control prompt');
+    assert.ok(!err1.message.includes('更新版本'));
     assert.strictEqual(err1.payload.msg, '需要行为验证码验证');
 
+    eapiMode = '8822';
     let err2;
     try {
-      await withFixedRandom(() => h.plugin.dispatch('auth.sms.send', { phone: '13800000000' }));
+      await h.plugin.dispatch('auth.login.phone', { phone: '13800000000', password: 'secret' });
     } catch (e) { err2 = e; }
-    assert.ok(err2, 'version message should reject');
-    assert.strictEqual(err2.code, 500);
-    assert.ok(err2.message.includes('登录校验'));
-    assert.ok(!err2.message.includes('更新版本'));
-    assert.ok(!err2.message.includes('版本过低'));
+    assert.ok(err2, '8822 should reject');
+    assert.strictEqual(err2.code, 8822);
+    assert.strictEqual(err2.message, RISK_MESSAGE, '8822 should map to risk-control prompt');
+    assert.strictEqual(err2.payload.msg, '当前登录存在安全风险，请稍后再试');
+
+    let err3;
+    try {
+      await withFixedRandom(() => h.plugin.dispatch('auth.sms.send', { phone: '13800000000' }));
+    } catch (e) { err3 = e; }
+    assert.ok(err3, 'security risk message should reject');
+    assert.strictEqual(err3.code, 503);
+    assert.strictEqual(err3.message, RISK_MESSAGE, 'message-only risk wording should map to risk-control prompt');
+    assert.ok(!err3.message.includes('本次操作已拦截'));
+    assert.ok(!err3.message.includes('更新版本'));
+
+    let err4;
+    try {
+      await withFixedRandom(() => h.plugin.dispatch('auth.qr.create', {}));
+    } catch (e) { err4 = e; }
+    assert.ok(err4, 'version message should reject');
+    assert.strictEqual(err4.code, 500);
+    assert.ok(err4.message.includes('登录校验'));
+    assert.ok(!err4.message.includes('更新版本'));
+    assert.ok(!err4.message.includes('版本过低'));
 
     const logText = h.logs.join('\n');
-    assert.ok(logText.includes('code=8821'), 'log should preserve original 8821 code');
+    assert.ok(logText.includes('/eapi/w/login/cellphone code=8821'), 'log should include path and 8821 code');
     assert.ok(logText.includes('需要行为验证码验证'), 'log should preserve raw 8821 message');
+    assert.ok(logText.includes('/eapi/w/login/cellphone code=8822'), 'log should include path and 8822 code');
+    assert.ok(logText.includes('当前登录存在安全风险，请稍后再试'), 'log should preserve raw risk message');
+    assert.ok(logText.includes('/weapi/sms/captcha/sent code=503'), 'log should include path and risk code');
+    assert.ok(logText.includes('本次操作已拦截，请稍后再试'), 'log should preserve blocked operation message');
+    assert.ok(logText.includes('/weapi/login/qrcode/unikey code=500'), 'log should include path and version code');
     assert.ok(logText.includes('当前版本过低，请更新版本后重试'), 'log should preserve raw version message');
     assert.ok(!logText.includes(secretCookie), 'log must not leak Cookie value');
     assert.ok(!logText.includes('MUSIC_U='), 'log must not print Cookie');
-    ok('8821 and version-limit errors map to readable prompt while logs preserve raw details');
+    ok('8821/8822 and risk wording map to risk prompt; version errors and logs stay intact');
   }
 
-  // 8. 退出登录清空 Cookie，但 deviceId 继续复用
+  // 8. 登录风控失败不自动重试、不重置 deviceId、不清空或覆盖已有 Cookie
+  {
+    const fixedDeviceId = '111122223333444455556666777788889999AAAABBBBCCCCDDDDEEEEFFFF0000';
+    const initialCookies = {
+      MUSIC_U: 'existing-music-u',
+      __csrf: 'existing-csrf',
+      deviceId: fixedDeviceId,
+    };
+    let attempts = 0;
+    const h = makePlugin(async (opts) => {
+      attempts++;
+      if (opts.url === 'https://interface.music.163.com/eapi/w/login/cellphone') {
+        return json({
+          code: 8822,
+          msg: '当前登录存在安全风险，请稍后再试',
+          cookie: 'MUSIC_U=should-not-replace; __csrf=should-not-replace',
+        }, {
+          'set-cookie': [
+            'MUSIC_U=; Path=/; Max-Age=0',
+            '__csrf=deleted; Path=/',
+          ],
+        });
+      }
+      throw new Error('unexpected request: ' + opts.url);
+    }, {
+      ncm_cookies: JSON.stringify(initialCookies),
+      ncm_device_id: fixedDeviceId,
+    });
+
+    let err;
+    try {
+      await h.plugin.dispatch('auth.login.sms', { phone: '13800000000', captcha: '1234' });
+    } catch (e) { err = e; }
+    assert.ok(err, 'risk failure should reject');
+    assert.strictEqual(err.code, 8822);
+    assert.strictEqual(err.message, '网易云风控拦截，请暂停尝试并稍后再试，或改用扫码 / Cookie 登录');
+    assert.strictEqual(attempts, 1, 'login failure must not auto retry');
+    assert.deepStrictEqual(JSON.parse(h.saved.ncm_cookies), initialCookies, 'login failure must preserve existing cookies');
+    assert.strictEqual(h.saved.ncm_device_id, fixedDeviceId, 'login failure must not regenerate deviceId');
+    assert.strictEqual((await h.plugin.dispatch('auth.state', {})).loggedIn, true);
+    const exported = await h.plugin.dispatch('auth.cookie.export', {});
+    assert.ok(exported.cookie.includes('MUSIC_U=existing-music-u'));
+    assert.ok(!exported.cookie.includes('should-not-replace'));
+    assert.strictEqual(attempts, 1, 'checking auth state/export must not retry login');
+    ok('login failure keeps cookies/deviceId, does not retry or capture error cookies');
+  }
+
+  // 9. 退出登录清空 Cookie，但 deviceId 继续复用
   {
     const initial = {
       ncm_cookies: JSON.stringify({ MUSIC_U: 'logout-music-u', __csrf: 'logout-csrf', deviceId: 'ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCD' }),

@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.24.6
+ * @version 2026.12.24.7
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.24.6';
+const PLUGIN_VERSION = '2026.12.24.7';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -733,6 +733,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
 // 登录与账号接口统一使用参考客户端 chaunsin/netease-cloud-music 的 PC 客户端 UA 与请求环境。
 const LOGIN_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 '
   + '(KHTML, like Gecko) NeteaseMusicDesktop/2.3.17.1034';
+const LOGIN_RISK_MESSAGE = '网易云风控拦截，请暂停尝试并稍后再试，或改用扫码 / Cookie 登录';
 const LOGIN_BLOCKED_MESSAGE = '网易云登录校验未通过，请稍后重试或改用扫码 / Cookie 登录';
 const COOKIE_KEY = 'ncm_cookies';
 const DEVICE_ID_KEY = 'ncm_device_id';
@@ -885,12 +886,18 @@ function loginWithCookie(raw) {
   saveCookies();
 }
 
+function isLoginRiskBlocked(code, rawMsg) {
+  const n = Number(code);
+  if (n === 8821 || n === 8822) return true;
+  return /(当前登录存在安全风险|安全风险|本次操作已拦截|操作.*拦截|行为验证|风控拦截|风控)/.test(String(rawMsg || ''));
+}
 function isLoginVersionBlocked(code, rawMsg) {
-  if (Number(code) === 8821) return true;
+  if (isLoginRiskBlocked(code, rawMsg)) return false;
   return /(要求更新版本|请更新版本|需要更新版本|更新版本|版本.*(过旧|过低|太低|不兼容|受限|升级)|升级.*(版本|客户端)|请升级)/.test(String(rawMsg || ''));
 }
 function mapApiErrorMessage(code, rawMsg) {
   const raw = String(rawMsg || '');
+  if (isLoginRiskBlocked(code, raw)) return LOGIN_RISK_MESSAGE;
   if (isLoginVersionBlocked(code, raw)) return LOGIN_BLOCKED_MESSAGE;
   return raw || ('接口请求失败(code=' + code + ')');
 }
@@ -904,9 +911,11 @@ function parseApiJson(resp) {
 function logAndBuildApiError(urlPath, json) {
   const code = toInt(json.code, -1);
   const rawMsg = String(json.msg || json.message || '');
+  // 原始路径、错误码和文案始终写入日志，便于确认具体风控码；不打印 Cookie。
   hostLog(urlPath + ' code=' + code + ' msg=' + (rawMsg || '-'));
-  if (isLoginVersionBlocked(code, rawMsg)) {
-    // 原始错误码与原始文案保留在日志中，返回给界面的提示不直接暴露版本限制文案。
+  if (isLoginRiskBlocked(code, rawMsg)) {
+    hostLog(urlPath + ' riskBlocked code=' + code + ' msg=' + (rawMsg || '-'));
+  } else if (isLoginVersionBlocked(code, rawMsg)) {
     hostLog(urlPath + ' loginBlocked code=' + code + ' rawMsg=' + (rawMsg || '-'));
   }
   return new NcmError(code, mapApiErrorMessage(code, rawMsg), json);
@@ -924,16 +933,17 @@ async function weapiAtHost(host, urlPath, payload) {
     body: 'params=' + encodeURIComponent(encrypted.params)
       + '&encSecKey=' + encodeURIComponent(encrypted.encSecKey),
   });
-  const respHeaders = asMap(resp.headers);
-  captureCookies(respHeaders['set-cookie']);
   const json = parseApiJson(resp);
-  if (json.cookie && typeof json.cookie === 'string' && json.cookie) {
-    mergeCookieString(json.cookie);
-  }
   const code = toInt(json.code, -1);
   const allowed = [200, 800, 801, 802, 803];
   if (allowed.indexOf(code) < 0) {
+    // 登录失败时保持现有 Cookie 状态不变，避免清理或覆盖已有登录态。
     throw logAndBuildApiError(urlPath, json);
+  }
+  const respHeaders = asMap(resp.headers);
+  captureCookies(respHeaders['set-cookie']);
+  if (json.cookie && typeof json.cookie === 'string' && json.cookie) {
+    mergeCookieString(json.cookie);
   }
   hostLog(urlPath + ' code=' + code + ' msg=' + (json.msg || json.message || '-'));
   return json;
@@ -953,22 +963,21 @@ async function eapiAt(urlPath, payload) {
     headers: loginRequestHeaders(),
     body: 'params=' + encodeURIComponent(params),
   });
+  const json = parseApiJson(resp);
+  const code = toInt(json.code, -1);
+  if (code !== 200) {
+    // 登录失败时保持现有 Cookie 状态不变，避免清理或覆盖已有登录态。
+    throw logAndBuildApiError(urlPath, json);
+  }
   const respHeaders = asMap(resp.headers);
   captureCookies(respHeaders['set-cookie']);
-  const json = parseApiJson(resp);
   if (json.cookie && typeof json.cookie === 'string' && json.cookie) {
     mergeCookieString(json.cookie);
   }
-  const code = toInt(json.code, -1);
-  if (code === 200) {
-    const token = toStr(json.token) || toStr(asMap(json.data).token);
-    if (token && !hasLoginCookie()) {
-      cookies['MUSIC_U'] = token;
-      saveCookies();
-    }
-  }
-  if (code !== 200) {
-    throw logAndBuildApiError(urlPath, json);
+  const token = toStr(json.token) || toStr(asMap(json.data).token);
+  if (token && !hasLoginCookie()) {
+    cookies['MUSIC_U'] = token;
+    saveCookies();
   }
   hostLog(urlPath + ' code=' + code + ' msg=' + (json.msg || json.message || '-'));
   return json;
