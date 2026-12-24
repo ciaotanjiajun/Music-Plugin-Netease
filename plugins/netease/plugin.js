@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.24.3
+ * @version 2026.12.24.4
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.24.3';
+const PLUGIN_VERSION = '2026.12.24.4';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -368,6 +368,33 @@ function dtoTracks(raw, fallbackCover) {
   }
   return out;
 }
+function parseRecentSongs(raw, limit) {
+  const root = asMap(raw);
+  const data = asMap(root.data);
+  const list = asList(data.list !== undefined ? data.list : root.list);
+  const max = toInt(limit, 30) > 0 ? toInt(limit, 30) : 30;
+  const seen = {};
+  const out = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== 'object') continue;
+    const m = asMap(entry);
+    let songRaw = m;
+    if (m.data && typeof m.data === 'object' && !Array.isArray(m.data)) {
+      songRaw = m.data;
+    } else if (m.songInfo && typeof m.songInfo === 'object' && !Array.isArray(m.songInfo)) {
+      songRaw = m.songInfo;
+    }
+    const song = asMap(songRaw);
+    const id = toInt(song.id);
+    if (id <= 0) continue;
+    const key = String(id);
+    if (seen[key]) continue;
+    seen[key] = true;
+    out.push(dtoTrack(song));
+    if (out.length >= max) break;
+  }
+  return out;
+}
 function dtoPlaylist(raw) {
   const m = asMap(raw);
   const creator = asMap(m.creator);
@@ -416,8 +443,10 @@ function dtoAlbum(raw) {
 function dtoUserInfo(raw, recentSongs) {
   const m = asMap(raw);
   const profile = m.profile && typeof m.profile === 'object' ? asMap(m.profile) : m;
-  const recentRaw = recentSongs !== undefined ? recentSongs
-    : (m.recentSongs !== undefined ? m.recentSongs : m.listenedSongs);
+  // 最近播放由调用方单独请求后传入；未传入时只兼容真实的 raw.recentSongs，不再用 listenedSongs 冒充。
+  const recent = recentSongs !== undefined
+    ? (Array.isArray(recentSongs) ? recentSongs : [])
+    : (Array.isArray(m.recentSongs) ? dtoTracks(m.recentSongs) : []);
   return {
     userId: toInt(profile.userId),
     nickname: toStr(profile.nickname),
@@ -426,11 +455,11 @@ function dtoUserInfo(raw, recentSongs) {
     follows: toInt(profile.follows),
     followeds: toInt(profile.followeds),
     eventCount: toInt(profile.eventCount),
-    listenSongs: toInt(profile.listenSongs),
+    listenSongs: toInt(profile.listenSongs, toInt(m.listenSongs)),
     birthdayMs: toInt(profile.birthdayMs, toInt(profile.birthday)),
     province: toInt(profile.province),
     city: toInt(profile.city),
-    recentSongs: Array.isArray(recentRaw) ? dtoTracks(recentRaw) : [],
+    recentSongs: recent,
   };
 }
 function dtoUserLevel(raw) {
@@ -440,6 +469,7 @@ function dtoUserLevel(raw) {
   return {
     level: toInt(d.level),
     progress,
+    // user/level 实测用 nowPlayCount 返回真实听歌量；若接口直接返回 listenSongs 则优先使用。
     listenSongs: toInt(d.listenSongs, toInt(d.nowPlayCount)),
     nextPlayCount: toInt(d.nextPlayCount),
   };
@@ -879,6 +909,20 @@ const ncm = {
     return weapi('cloudsearch/pc/search', payload);
   },
   async userDetail(uid) { return weapi('user/detail/' + uid); },
+  async recentSongs(limit) {
+    const n = toInt(limit, 30) > 0 ? toInt(limit, 30) : 30;
+    const payload = { limit: String(n) };
+    try {
+      return await weapiAt('/api/v1/record/recent/song', payload);
+    } catch (e) {
+      // 2026-12-24 实测 /api/v1/record/recent/song 已返回 404，新版接口迁移到 play-record/song/list。
+      if (e instanceof NcmError && Number(e.code) === 404) {
+        hostLog('recentSongs 404, fallback /api/play-record/song/list');
+        return await weapiAt('/api/play-record/song/list', payload);
+      }
+      throw e;
+    }
+  },
   async songWiki(id) { return weapi('song/play/about/block/page', { songId: id }); },
   async userLevel() { return weapi('user/level'); },
   async userFollows(uid, limit, offset) {
@@ -1341,8 +1385,18 @@ async function dispatch(method, p) {
 
     // 用户 / 社交
     case 'user.detail': {
-      const raw = await ncm.userDetail(i('uid'));
-      return dtoUserInfo(raw, Array.isArray(raw.listenedSongs) ? raw.listenedSongs : []);
+      const uid = i('uid');
+      const raw = await ncm.userDetail(uid);
+      let recentSongs = [];
+      try {
+        const limit = i('limit', 30);
+        recentSongs = parseRecentSongs(await ncm.recentSongs(limit), limit);
+      } catch (e) {
+        hostLog('user.detail recentSongs failed uid=' + uid
+          + ' code=' + (e && e.code !== undefined ? e.code : '-')
+          + ' msg=' + (e && e.message ? e.message : e));
+      }
+      return dtoUserInfo(raw, recentSongs);
     }
     case 'user.level':
       return dtoUserLevel(await ncm.userLevel());

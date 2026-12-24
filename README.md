@@ -62,6 +62,7 @@
 - 当前 `netease` 插件实现的方法：`handshake`、`auth.*`「`qr.create` | `qr.poll` | `cookie.help` | `cookie.export` | `login.cookie` | `login.phone` | `login.sms` | `sms.send` | `state` | `account` | `logout`」、`search.tracks` | `search.artists` | `search.users` | `search.playlists` | `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` | `recommend.fm` | `recommend.playlists`、`podcast.recommend` | `podcast.episodes`、`charts.list`、`comments.get` | `comments.add` | `comments.delete`、`artist.detail` | `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
 - `auth.cookie.help` 返回 Cookie 登录说明 `{mode: 'single', fields: ['MUSIC_U'], summary, steps, placeholder}`；`auth.cookie.export` 在已登录时返回 `{cookie}` 当前账号完整 Cookie 字符串，可直接传给 `auth.login.cookie`，未登录时报「当前未登录，无法导出 Cookie」；登录成功持久化 Cookie，退出登录清空，日志不打印完整 Cookie。
 - `lyric.get` 入参 `{id, withRomaji}`，返回 `{lrc, translated, romaji, yrc, ytlrc, yromalrc}`：`lrc` / `translated` / `romaji` 为行级原文 / 译文 / 罗马音；`yrc` / `ytlrc` / `yromalrc` 为逐字歌词（YRC）原文 / 逐字译文 / 逐字罗马音，在线源没有逐字歌词时明确返回空字符串，由宿主回退按行线性进度。
+- `user.detail` 的 `recentSongs` 由独立的最近播放请求获取，默认 30 首，兼容 `data` / `songInfo` / 歌曲对象并按 id 去重、过滤无效 id；最近播放请求失败时返回空数组且不影响用户资料。`user.level` 的 `listenSongs` 使用接口返回的真实听歌量。
 - 完整协议与宿主 API 见主程序仓库的 [`docs/PLUGIN_PROTOCOL.md`](https://github.com/ciaotanjiajun/Music/blob/main/docs/PLUGIN_PROTOCOL.md)。
 - 第三方可以按同一协议自写在线源插件，通过宿主插件页导入即可运行。
 
@@ -70,6 +71,8 @@
 推送 `main` 后由 GitHub Actions 自动发布，产物为 `netease.js`「内容与 `plugins/netease/plugin.js` 完全一致」。正式版发布为普通 Release，测试版发布为 Pre-release；宿主的「检查更新」与「一键更新」只接收正式版本。测试版仅供手动下载与测试，不进入正式版在线更新通道。
 
 版本号口径：`YYYY.MM.DD` 为正式版，`YYYY.MM.DD.N` 为同一天第 N 个测试版；日期一律取实际发布当天「北京时间」，同一天多次发布只递增末尾序号，不发布未来日期版本。`plugin.js` 头部 `@version` 与 `PLUGIN_VERSION` 保持一致。
+
+离线测试：`node tests/netease_user_recent_test.js`，覆盖最近播放解析、去重、无效 id 过滤、默认 30 首截断、接口失败降级与 `user.level` 真实听歌量。
 
 ## 免责声明
 
