@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.24.5
+ * @version 2026.12.24.6
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.24.5';
+const PLUGIN_VERSION = '2026.12.24.6';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -241,6 +241,34 @@ function weapiEncrypt(payload) {
   const params = aesCbcEncrypt(aesCbcEncrypt(text, W_NONCE, W_IV), secret, W_IV);
   const encSecKey = rsaEncrypt(secret);
   return { params, encSecKey };
+}
+
+// ---- 网易云 eapi 加密：AES-128-ECB + 大写十六进制 ----
+const E_API_KEY = 'e82ckenh8dichen8';
+const E_API_SEPARATOR = '-36cd479b6b5-';
+function aesEcbEncryptHex(plainStr, keyStr) {
+  const data = utf8Bytes(plainStr);
+  // PKCS7：始终补 1..16 字节，整块时补完整 16 字节。
+  const pad = 16 - (data.length % 16);
+  const padded = data.slice();
+  for (let i = 0; i < pad; i++) padded.push(pad);
+  const key = utf8Bytes(keyStr);
+  const w = aesExpandKey(key);
+  let hex = '';
+  for (let off = 0; off < padded.length; off += 16) {
+    const block = padded.slice(off, off + 16);
+    const enc = aesEncryptBlock(block, w);
+    for (let i = 0; i < 16; i++) hex += enc[i].toString(16).padStart(2, '0');
+  }
+  return hex.toUpperCase();
+}
+function eapiEncrypt(urlPath, payload) {
+  // 参考客户端 EApiEncrypt：路径中的 eapi 先替换成 api 再参与摘要和明文拼接。
+  const requestPath = String(urlPath || '').replace('eapi', 'api');
+  const data = JSON.stringify(payload || {});
+  const digest = md5hex('nobody' + requestPath + 'use' + data + 'md5forencrypt');
+  const text = requestPath + E_API_SEPARATOR + data + E_API_SEPARATOR + digest;
+  return aesEcbEncryptHex(text, E_API_KEY);
 }
 
 // ---------------------------------------------------------------------------
@@ -699,9 +727,15 @@ function recentVoiceItems(json) {
 // ---------------------------------------------------------------------------
 
 const NCM_HOST = 'https://music.163.com';
+const NCM_INTERFACE_HOST = 'https://interface.music.163.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
   + '(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+// 登录与账号接口统一使用参考客户端 chaunsin/netease-cloud-music 的 PC 客户端 UA 与请求环境。
+const LOGIN_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 '
+  + '(KHTML, like Gecko) NeteaseMusicDesktop/2.3.17.1034';
+const LOGIN_BLOCKED_MESSAGE = '网易云登录校验未通过，请稍后重试或改用扫码 / Cookie 登录';
 const COOKIE_KEY = 'ncm_cookies';
+const DEVICE_ID_KEY = 'ncm_device_id';
 const COOKIE_ATTRS = new Set([
   'max-age', 'expires', 'path', 'domain', 'secure', 'httponly',
   'samesite', 'priority', 'version',
@@ -739,10 +773,59 @@ function clearCookies() {
   musicHost.state = state;
   musicHost.saveState(state);
 }
+function generateDeviceId() {
+  const chars = '0123456789ABCDEF';
+  let out = '';
+  for (let i = 0; i < 52; i++) out += chars.charAt(Math.floor(Math.random() * chars.length));
+  return out;
+}
+function ensureDeviceId() {
+  const state = musicHost.state && typeof musicHost.state === 'object'
+    ? Object.assign({}, musicHost.state) : {};
+  let did = toStr(cookies['deviceId'], toStr(state[DEVICE_ID_KEY]));
+  if (!did) did = generateDeviceId();
+  let changed = false;
+  if (cookies['deviceId'] !== did) {
+    cookies['deviceId'] = did;
+    changed = true;
+  }
+  if (state[DEVICE_ID_KEY] !== did) {
+    state[DEVICE_ID_KEY] = did;
+    changed = true;
+  }
+  const cookieJson = JSON.stringify(cookies);
+  if (state[COOKIE_KEY] !== cookieJson) {
+    state[COOKIE_KEY] = cookieJson;
+    changed = true;
+  }
+  if (changed) {
+    musicHost.state = state;
+    musicHost.saveState(state);
+  }
+  return did;
+}
+function generateChainId(deviceId) {
+  return 'v1_' + deviceId + '_web_login_' + Date.now();
+}
 function csrfToken() { return cookies['__csrf'] || ''; }
 function hasLoginCookie() { return Object.prototype.hasOwnProperty.call(cookies, 'MUSIC_U'); }
 function cookieHeader() {
   return Object.keys(cookies).map((k) => k + '=' + cookies[k]).join('; ');
+}
+function loginCookieHeader() {
+  const base = cookieHeader();
+  if (/(?:^|;\s*)__remember_me=/.test(base)) return base;
+  return base ? '__remember_me=true; ' + base : '__remember_me=true';
+}
+function loginRequestHeaders() {
+  return {
+    'User-Agent': LOGIN_UA,
+    'Accept': '*/*',
+    'Accept-Language': 'zh-CN,zh-Hans;q=0.9',
+    'Referer': NCM_HOST,
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'Cookie': loginCookieHeader(),
+  };
 }
 function apiCookieHeader() {
   const base = cookieHeader();
@@ -769,18 +852,21 @@ function mergeCookieString(raw) {
 }
 function captureCookies(setCookie) {
   if (!setCookie) return;
-  const parts = String(setCookie).split(/,(?=\s*[A-Za-z_][A-Za-z0-9_]*=)/);
+  const rawHeaders = Array.isArray(setCookie) ? setCookie : [setCookie];
   let changed = false;
-  for (const part of parts) {
-    const first = part.trim().split(';')[0].trim();
-    const eq = first.indexOf('=');
-    if (eq <= 0) continue;
-    const name = first.slice(0, eq);
-    const value = first.slice(eq + 1);
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !value || value === 'deleted') continue;
-    if (cookies[name] !== value) {
-      cookies[name] = value;
-      changed = true;
+  for (const rawHeader of rawHeaders) {
+    const parts = String(rawHeader).split(/,(?=\s*[A-Za-z_][A-Za-z0-9_]*=)/);
+    for (const part of parts) {
+      const first = part.trim().split(';')[0].trim();
+      const eq = first.indexOf('=');
+      if (eq <= 0) continue;
+      const name = first.slice(0, eq);
+      const value = first.slice(eq + 1);
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !value || value === 'deleted') continue;
+      if (cookies[name] !== value) {
+        cookies[name] = value;
+        changed = true;
+      }
     }
   }
   if (changed) saveCookies();
@@ -799,40 +885,92 @@ function loginWithCookie(raw) {
   saveCookies();
 }
 
-async function weapiAt(urlPath, payload) {
-  const body = weapiEncrypt(payload || {});
-  const url = NCM_HOST + urlPath + '?csrf_token=' + encodeURIComponent(csrfToken());
-  const resp = await httpRequest({
-    url,
-    method: 'POST',
-    headers: {
-      'User-Agent': UA,
-      'Referer': NCM_HOST + '/',
-      'Origin': NCM_HOST,
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'Cookie': cookieHeader(),
-    },
-    body: 'params=' + encodeURIComponent(body.params)
-      + '&encSecKey=' + encodeURIComponent(body.encSecKey),
-  });
-  const respHeaders = asMap(resp.headers);
-  captureCookies(respHeaders['set-cookie']);
-  let json;
+function isLoginVersionBlocked(code, rawMsg) {
+  if (Number(code) === 8821) return true;
+  return /(要求更新版本|请更新版本|需要更新版本|更新版本|版本.*(过旧|过低|太低|不兼容|受限|升级)|升级.*(版本|客户端)|请升级)/.test(String(rawMsg || ''));
+}
+function mapApiErrorMessage(code, rawMsg) {
+  const raw = String(rawMsg || '');
+  if (isLoginVersionBlocked(code, raw)) return LOGIN_BLOCKED_MESSAGE;
+  return raw || ('接口请求失败(code=' + code + ')');
+}
+function parseApiJson(resp) {
   try {
-    json = JSON.parse(resp.body);
+    return JSON.parse(resp.body);
   } catch (e) {
     throw new NcmError(-1, '响应不是合法 JSON | HTTP ' + toInt(resp.status));
   }
+}
+function logAndBuildApiError(urlPath, json) {
   const code = toInt(json.code, -1);
+  const rawMsg = String(json.msg || json.message || '');
+  hostLog(urlPath + ' code=' + code + ' msg=' + (rawMsg || '-'));
+  if (isLoginVersionBlocked(code, rawMsg)) {
+    // 原始错误码与原始文案保留在日志中，返回给界面的提示不直接暴露版本限制文案。
+    hostLog(urlPath + ' loginBlocked code=' + code + ' rawMsg=' + (rawMsg || '-'));
+  }
+  return new NcmError(code, mapApiErrorMessage(code, rawMsg), json);
+}
+
+async function weapiAtHost(host, urlPath, payload) {
+  ensureDeviceId();
+  const encrypted = weapiEncrypt(payload || {});
+  const csrf = csrfToken();
+  const url = host + urlPath + (csrf ? '?csrf_token=' + encodeURIComponent(csrf) : '');
+  const resp = await httpRequest({
+    url,
+    method: 'POST',
+    headers: loginRequestHeaders(),
+    body: 'params=' + encodeURIComponent(encrypted.params)
+      + '&encSecKey=' + encodeURIComponent(encrypted.encSecKey),
+  });
+  const respHeaders = asMap(resp.headers);
+  captureCookies(respHeaders['set-cookie']);
+  const json = parseApiJson(resp);
   if (json.cookie && typeof json.cookie === 'string' && json.cookie) {
     mergeCookieString(json.cookie);
   }
-  hostLog(urlPath + ' code=' + code + ' msg=' + (json.msg || json.message || '-'));
+  const code = toInt(json.code, -1);
   const allowed = [200, 800, 801, 802, 803];
   if (allowed.indexOf(code) < 0) {
-    throw new NcmError(code,
-      String(json.msg || json.message || ('接口请求失败(code=' + code + ')')), json);
+    throw logAndBuildApiError(urlPath, json);
   }
+  hostLog(urlPath + ' code=' + code + ' msg=' + (json.msg || json.message || '-'));
+  return json;
+}
+
+async function weapiAt(urlPath, payload) {
+  return weapiAtHost(NCM_HOST, urlPath, payload);
+}
+
+async function eapiAt(urlPath, payload) {
+  ensureDeviceId();
+  const params = eapiEncrypt(urlPath, payload || {});
+  const url = NCM_INTERFACE_HOST + urlPath;
+  const resp = await httpRequest({
+    url,
+    method: 'POST',
+    headers: loginRequestHeaders(),
+    body: 'params=' + encodeURIComponent(params),
+  });
+  const respHeaders = asMap(resp.headers);
+  captureCookies(respHeaders['set-cookie']);
+  const json = parseApiJson(resp);
+  if (json.cookie && typeof json.cookie === 'string' && json.cookie) {
+    mergeCookieString(json.cookie);
+  }
+  const code = toInt(json.code, -1);
+  if (code === 200) {
+    const token = toStr(json.token) || toStr(asMap(json.data).token);
+    if (token && !hasLoginCookie()) {
+      cookies['MUSIC_U'] = token;
+      saveCookies();
+    }
+  }
+  if (code !== 200) {
+    throw logAndBuildApiError(urlPath, json);
+  }
+  hostLog(urlPath + ' code=' + code + ' msg=' + (json.msg || json.message || '-'));
   return json;
 }
 
@@ -972,27 +1110,43 @@ async function fetchEventsPage(uid, limit, lasttime) {
 
 const ncm = {
   async qrKey() {
-    const json = await weapi('login/qrcode/unikey', { type: '3', noCheckToken: 'true' });
+    const json = await weapi('login/qrcode/unikey', { type: 1 });
     const key = toStr(json.unikey);
     if (!key) throw new NcmError(-1, '获取二维码失败');
     return key;
   },
-  qrUrl(key) { return NCM_HOST + '/login?codekey=' + key; },
+  qrUrl(key) {
+    const did = ensureDeviceId();
+    return NCM_HOST + '/login?codekey=' + key + '&chainId=' + generateChainId(did);
+  },
   qrCheck(key) {
-    return weapi('login/qrcode/client/login', { key, type: '3', noCheckToken: 'true' });
+    return weapi('login/qrcode/client/login', { key, type: 1 });
   },
   phoneLogin(phone, password) {
-    const pwd = md5hex(password || '');
-    return weapi('login/cellphone', {
-      phone, password: pwd, rememberLogin: 'true', countrycode: '86',
+    return eapiAt('/eapi/w/login/cellphone', {
+      phone,
+      countrycode: 86,
+      remember: 'true',
+      type: '1',
+      https: 'true',
+      password: md5hex(password || ''),
     });
   },
   smsCaptchaSent(phone) {
-    return weapi('sms/captcha/sent', { ctcode: '86', cellphone: phone });
+    return weapiAtHost(NCM_INTERFACE_HOST, '/weapi/sms/captcha/sent', {
+      cellphone: phone,
+      ctcode: 86,
+      secrete: 'music_middleuser_pclogin',
+    });
   },
   phoneLoginCaptcha(phone, captcha) {
-    return weapi('login/cellphone', {
-      phone, captcha, rememberLogin: 'true', countrycode: '86',
+    return eapiAt('/eapi/w/login/cellphone', {
+      phone,
+      countrycode: 86,
+      remember: 'true',
+      type: '1',
+      https: 'true',
+      captcha,
     });
   },
   async account() {
@@ -1432,9 +1586,14 @@ async function dispatch(method, p) {
     case 'auth.login.phone':
       await ncm.phoneLogin(s('phone'), s('password'));
       return { ok: hasLoginCookie() };
-    case 'auth.sms.send':
-      await ncm.smsCaptchaSent(s('phone'));
+    case 'auth.sms.send': {
+      const smsRes = await ncm.smsCaptchaSent(s('phone'));
+      if (smsRes && smsRes.data === false) {
+        throw new NcmError(toInt(smsRes.code, 200),
+          String(smsRes.message || smsRes.msg || '短信验证码发送失败'), smsRes);
+      }
       return { ok: true };
+    }
     case 'auth.login.sms':
       await ncm.phoneLoginCaptcha(s('phone'), s('captcha'));
       return { ok: hasLoginCookie() };

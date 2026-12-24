@@ -34,7 +34,7 @@
 - **评论**：查看热门 | 最新评论；登录后可发布评论「140 字以内，使用当前登录账号」，也可撤回自己发布的评论。播客页提供推荐节目，并在「我的播客」展示当前账号订阅的播客。
 - **音质**：128K | 192K | 320K | 无损；取流按用户音质设置逐级降级，无版权或解析不到播放地址的曲目自动跳过。
 - **曲目标签**：`dtoTrack` 输出 `original / cover / vip / paid / sq / hires`，由宿主渲染为 `原曲`、`翻唱`、`VIP`、`付费`、`SQ`、`Hi-Res` 小圆角 badge。
-- **纯 JavaScript**：脚本内置 UTF-8 | Base64 | MD5 | AES-CBC | RSA 等工具，无任何宿主扩展依赖；联网统一走宿主提供的 `musicHost.request`。
+- **纯 JavaScript**：脚本内置 UTF-8 | Base64 | MD5 | AES-CBC | AES-ECB | RSA 等工具，无任何宿主扩展依赖；联网统一走宿主提供的 `musicHost.request`。
 
 ## 支持的在线源
 
@@ -61,6 +61,7 @@
 - 导出 `module.exports = { dispatch(method, params) }`；
 - 当前 `netease` 插件实现的方法：`handshake`、`auth.*`「`qr.create` | `qr.poll` | `cookie.help` | `cookie.export` | `login.cookie` | `login.phone` | `login.sms` | `sms.send` | `state` | `account` | `logout`」、`search.tracks` | `search.artists` | `search.users` | `search.playlists` | `search.podcastShows`、`track.detail`、`stream.resolve`、`lyric.get`、`mv.detail`、`playlist.*`、`recommend.daily` | `recommend.fm` | `recommend.playlists`、`podcast.recommend` | `podcast.episodes`、`charts.list`、`comments.get` | `comments.add` | `comments.delete`、`artist.detail` | `artist.songs`、`album.detail`、`user.*`、`like.set`、`fm.trash`、`shutdown` 等；
 - `auth.cookie.help` 返回 Cookie 登录说明 `{mode: 'single', fields: ['MUSIC_U'], summary, steps, placeholder}`；`auth.cookie.export` 在已登录时返回 `{cookie}` 当前账号完整 Cookie 字符串，可直接传给 `auth.login.cookie`，未登录时报「当前未登录，无法导出 Cookie」；登录成功持久化 Cookie，退出登录清空，日志不打印完整 Cookie。
+- 登录协议对齐 `chaunsin/netease-cloud-music`：扫码创建与轮询使用 `type=1`，二维码内容附带 `chainId=v1_<deviceId>_web_login_<毫秒时间戳>`，插件持久化稳定 `deviceId` 供扫码、短信、登录与账号请求复用；短信验证码通过 `interface.music.163.com/weapi/sms/captcha/sent` 发送并携带 `cellphone / ctcode=86 / secrete=music_middleuser_pclogin`；手机号密码与验证码登录使用 EAPI `AES-128-ECB` 加密请求 `/eapi/w/login/cellphone`。登录与账号请求统一使用 PC 客户端 UA、`Accept-Language`、`Referer` 与 `__remember_me=true` Cookie；`8821` 或版本限制错误映射为可读提示，日志保留原始错误码与文案。
 - `lyric.get` 入参 `{id, withRomaji}`，返回 `{lrc, translated, romaji, yrc, ytlrc, yromalrc}`：`lrc` / `translated` / `romaji` 为行级原文 / 译文 / 罗马音；`yrc` / `ytlrc` / `yromalrc` 为逐字歌词（YRC）原文 / 逐字译文 / 逐字罗马音，在线源没有逐字歌词时明确返回空字符串，由宿主回退按行线性进度。
 - `user.detail` 的 `recentSongs` 由独立的最近播放请求获取，默认 30 首，兼容 `data` / `songInfo` / 歌曲对象并按 id 去重、过滤无效 id；最近播放请求失败时返回空数组且不影响用户资料。`user.level` 的 `listenSongs` 使用接口返回的真实听歌量。
 - 社交方法：`user.follows` 返回关注列表，`user.followers` 返回粉丝列表，`user.events` 返回用户动态；三者入参均为 `{uid, limit, offset}`，返回对应 DTO 列表。`user.followers` 使用粉丝接口游标分页并在本地换算 `limit / offset`、去重过滤；未登录、Cookie 失效、接口错误或响应格式异常时抛出可读错误，只有接口成功且确实无数据时才返回空数组。`user.events` 将 `offset` 换算为游标翻页参数，逐条映射 `{id, type, text, timeMs, imageUrls}`，分享歌曲或歌单时把可读标题与歌手拼入 `text`，字段缺失给空值不伪造。
@@ -73,7 +74,7 @@
 
 版本号口径：`YYYY.MM.DD` 为正式版，`YYYY.MM.DD.N` 为同一天第 N 个测试版；日期一律取实际发布当天「北京时间」，同一天多次发布只递增末尾序号，不发布未来日期版本。`plugin.js` 头部 `@version` 与 `PLUGIN_VERSION` 保持一致。
 
-离线测试：`node tests/netease_user_recent_test.js`，覆盖最近播放解析、去重、无效 id 过滤、默认 30 首截断、接口失败降级与 `user.level` 真实听歌量；`node tests/netease_user_social_test.js`，覆盖 `user.follows` / `user.followers` / `user.events` 的分页去重、错误处理、能力声明、分享文本与图片字段映射。
+离线测试：`node tests/netease_user_recent_test.js`，覆盖最近播放解析、去重、无效 id 过滤、默认 30 首截断、接口失败降级与 `user.level` 真实听歌量；`node tests/netease_user_social_test.js`，覆盖 `user.follows` / `user.followers` / `user.events` 的分页去重、错误处理、能力声明、分享文本与图片字段映射；`node tests/netease_login_test.js`，覆盖扫码 `type=1` 与 `chainId`、`deviceId` 持久化复用、短信发送参数、EAPI 加密登录、Cookie 持久化、请求环境与 `8821` 错误映射。
 
 ## 免责声明
 

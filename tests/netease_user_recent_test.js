@@ -71,9 +71,9 @@ const track = (id, name) => ({
   {
     const h = makePlugin(async () => { throw new Error('no network expected'); });
     const hs = await h.plugin.dispatch('handshake', {});
-    assert.strictEqual(headerVersion, '2026.12.24.5', 'unexpected header version: ' + headerVersion);
-    assert.strictEqual(hs.plugin.version, '2026.12.24.5');
-    ok('handshake version is 2026.12.24.5');
+    assert.strictEqual(headerVersion, '2026.12.24.6', 'unexpected header version: ' + headerVersion);
+    assert.strictEqual(hs.plugin.version, '2026.12.24.6');
+    ok('handshake version is 2026.12.24.6');
   }
 
   // 1. 解析 data / songInfo / 歌曲对象本身；过滤空 id；按 id 去重并保持最近播放顺序
