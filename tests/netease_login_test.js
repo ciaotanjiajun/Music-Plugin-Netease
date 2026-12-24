@@ -154,9 +154,9 @@ function assertLoginHeaders(opts, expectedDeviceId) {
   {
     const h = makePlugin(async () => { throw new Error('no network expected'); });
     const hs = await h.plugin.dispatch('handshake', {});
-    assert.strictEqual(headerVersion, '2026.12.24.8', 'unexpected header version: ' + headerVersion);
-    assert.strictEqual(hs.plugin.version, '2026.12.24.8');
-    ok('handshake version is 2026.12.24.8');
+    assert.strictEqual(headerVersion, '2026.12.24.9', 'unexpected header version: ' + headerVersion);
+    assert.strictEqual(hs.plugin.version, '2026.12.24.9');
+    ok('handshake version is 2026.12.24.9');
   }
 
   // 2. 扫码创建/轮询使用 type=1，二维码 URL 含 chainId，deviceId 持久化并跨实例复用

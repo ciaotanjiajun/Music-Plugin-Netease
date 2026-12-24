@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.24.8
+ * @version 2026.12.24.9
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：YYYY.MM.DD 发 GitHub Release；YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版）发 Pre-release（prerelease=true）。
-const PLUGIN_VERSION = '2026.12.24.8';
+const PLUGIN_VERSION = '2026.12.24.9';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -1137,6 +1137,65 @@ async function fetchEventsPage(uid, limit, lasttime) {
   }
 }
 
+function normalizeIdList(raw) {
+  const out = [];
+  const seen = {};
+  for (const entry of asList(raw)) {
+    const id = entry && typeof entry === 'object'
+      ? toInt(entry.id !== undefined ? entry.id : entry.songId, -1)
+      : toInt(entry, -1);
+    if (id <= 0 || seen[id]) continue;
+    seen[id] = true;
+    out.push(id);
+  }
+  return out;
+}
+function isTruthyFlag(v) {
+  return v === true || v === 1 || v === '1' || v === 'true';
+}
+function isExplicitFalseFlag(v) {
+  return v === false || v === 0 || v === '0' || v === 'false';
+}
+function pickLikedPlaylist(list, uid) {
+  const ranked = [];
+  for (const item of asList(list)) {
+    if (!item || typeof item !== 'object') continue;
+    const name = toStr(item.name);
+    if (!/喜欢的音乐/.test(name)) continue;
+    // 用户收藏的同名歌单 subscribed=true，不能当作自己的「喜欢的音乐」。
+    if (isTruthyFlag(item.subscribed)) continue;
+    const ownerRaw = item.userId !== undefined
+      ? item.userId
+      : (item.creatorId !== undefined ? item.creatorId : asMap(item.creator).userId);
+    const ownerId = toInt(ownerRaw, 0);
+    if (uid > 0 && ownerId > 0 && ownerId !== uid) continue;
+    let score = 0;
+    if (isExplicitFalseFlag(item.subscribed)) score += 100;
+    if (toInt(item.specialType, 0) === 5) score += 50;
+    if (ownerId > 0 && ownerId === uid) score += 20;
+    if (/喜欢的音乐$/.test(name)) score += 5;
+    ranked.push({ item, score, index: ranked.length });
+  }
+  if (!ranked.length) return null;
+  ranked.sort((a, b) => b.score - a.score || a.index - b.index);
+  return ranked[0].item;
+}
+function extractPlaylistTrackIds(detail) {
+  const p = asMap(detail);
+  const hasTrackIds = Array.isArray(p.trackIds);
+  const hasTracks = Array.isArray(p.tracks);
+  if (!hasTrackIds && !hasTracks) return null;
+  if (hasTrackIds) {
+    const ids = normalizeIdList(p.trackIds);
+    if (ids.length) return ids;
+  }
+  if (hasTracks) {
+    const ids = normalizeIdList(p.tracks);
+    if (ids.length) return ids;
+  }
+  return [];
+}
+
 function streamItemMeta(raw, fallbackLevel) {
   const m = asMap(raw);
   const free = m.freeTrialInfo;
@@ -1282,8 +1341,12 @@ const ncm = {
     clearCookies();
   },
   async userPlaylists(uid, limit, offset) {
+    const uidNum = toInt(uid, 0);
+    if (uidNum <= 0) throw new NcmError('bad_request', '用户 ID 无效，无法获取用户歌单');
+    const lim = toInt(limit, 100) > 0 ? toInt(limit, 100) : 100;
+    const off = toInt(offset, 0) >= 0 ? toInt(offset, 0) : 0;
     const json = await weapi('user/playlist', {
-      uid: String(uid), limit: String(limit), offset: String(offset), includeVideo: 'true',
+      uid: String(uidNum), limit: String(lim), offset: String(off), includeVideo: 'true',
     });
     return asList(json.playlist);
   },
@@ -1624,8 +1687,73 @@ const ncm = {
     return asList(json.data);
   },
   async likedSongIds(uid) {
-    const json = await weapi('song/like/get', { uid: String(uid) });
-    return Array.isArray(json.ids) ? json.ids.map((e) => toInt(e)) : [];
+    const uidNum = toInt(uid, 0);
+    if (uidNum <= 0) {
+      hostLog('likedSongIds invalid uid=' + String(uid));
+      throw new NcmError('bad_request', '用户 ID 无效，无法获取喜欢歌曲');
+    }
+    try {
+      const json = await weapi('song/like/get', { uid: String(uidNum) });
+      const rawIds = json && Array.isArray(json.ids) ? json.ids : null;
+      if (rawIds) {
+        const ids = normalizeIdList(rawIds);
+        if (ids.length) {
+          hostLog('likedSongIds song/like/get ok uid=' + uidNum + ' count=' + ids.length);
+          return ids;
+        }
+        hostLog('likedSongIds song/like/get empty ids uid=' + uidNum + ', fallback user/playlist');
+      } else {
+        hostLog('likedSongIds song/like/get missing ids uid=' + uidNum
+          + ' code=' + toInt(json && json.code, -1)
+          + ' msg=' + (toStr(json && (json.msg || json.message)) || '-')
+          + ', fallback user/playlist');
+      }
+    } catch (e) {
+      const code = e instanceof NcmError ? e.code : -1;
+      const msg = String(e && e.message ? e.message : e);
+      hostLog('likedSongIds song/like/get failed uid=' + uidNum + ' code=' + code + ' msg=' + msg
+        + ', fallback user/playlist');
+    }
+
+    let list;
+    try {
+      list = await this.userPlaylists(uidNum);
+    } catch (e) {
+      const code = e instanceof NcmError ? e.code : -1;
+      const msg = String(e && e.message ? e.message : e);
+      hostLog('likedSongIds fallback user/playlist failed uid=' + uidNum + ' code=' + code + ' msg=' + msg);
+      throw new NcmError(code, '获取喜欢歌曲失败：' + mapApiErrorMessage(code, msg), e && e.payload);
+    }
+    const liked = pickLikedPlaylist(list, uidNum);
+    if (!liked) {
+      hostLog('likedSongIds fallback liked playlist not found uid=' + uidNum
+        + ' playlists=' + asList(list).length);
+      throw new NcmError(-1, '获取喜欢歌曲失败：未找到「喜欢的音乐」歌单');
+    }
+    const likedId = toInt(liked.id, -1);
+    if (likedId <= 0) {
+      hostLog('likedSongIds fallback liked playlist invalid id uid=' + uidNum);
+      throw new NcmError(-1, '获取喜欢歌曲失败：喜欢的音乐歌单 ID 无效');
+    }
+    hostLog('likedSongIds fallback liked playlist uid=' + uidNum
+      + ' playlistId=' + likedId + ' name=' + toStr(liked.name));
+    let detail;
+    try {
+      detail = await this.playlistDetail(likedId);
+    } catch (e) {
+      const code = e instanceof NcmError ? e.code : -1;
+      const msg = String(e && e.message ? e.message : e);
+      hostLog('likedSongIds fallback playlist detail failed playlistId=' + likedId
+        + ' code=' + code + ' msg=' + msg);
+      throw new NcmError(code, '获取喜欢歌曲失败：' + mapApiErrorMessage(code, msg), e && e.payload);
+    }
+    const ids = extractPlaylistTrackIds(detail);
+    if (ids === null) {
+      hostLog('likedSongIds fallback playlist detail malformed playlistId=' + likedId);
+      throw new NcmError(-1, '获取喜欢歌曲失败：歌单详情响应格式异常');
+    }
+    hostLog('likedSongIds fallback playlist detail ok playlistId=' + likedId + ' count=' + ids.length);
+    return ids;
   },
   async likeSong(id, like) {
     await weapi('song/like', { trackId: id, id, like: !!like });
