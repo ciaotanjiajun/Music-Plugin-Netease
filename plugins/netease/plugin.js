@@ -1,16 +1,16 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.24.4
+ * @version 2026.12.24.5
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
- * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,wiki,mv
+ * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
  * @updateUrl https://github.com/ciaotanjiajun/Music-Plugin-Netease/releases/latest/download/netease.js
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.24.4';
+const PLUGIN_VERSION = '2026.12.24.5';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -474,6 +474,92 @@ function dtoUserLevel(raw) {
     nextPlayCount: toInt(d.nextPlayCount),
   };
 }
+function requireSuccessCode(json, label) {
+  const m = asMap(json);
+  const code = toInt(m.code, -1);
+  if (code !== 200) {
+    throw new NcmError(code,
+      toStr(m.msg, toStr(m.message, label + ' 请求失败(code=' + code + ')')), m);
+  }
+  return m;
+}
+function parseEventJson(raw) {
+  let v = raw;
+  for (let i = 0; i < 2 && typeof v === 'string'; i++) {
+    const text = v.trim();
+    if (!text) return {};
+    try {
+      v = JSON.parse(text);
+    } catch (_) {
+      return {};
+    }
+  }
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+function joinEventNames(list) {
+  const names = [];
+  for (const e of asList(list)) {
+    const name = typeof e === 'string' ? toStr(e) : toStr(asMap(e).name);
+    if (name) names.push(name);
+  }
+  return names.join(' / ');
+}
+function dtoEvent(raw) {
+  const m = asMap(raw);
+  const j = parseEventJson(m.json);
+  const msg = toStr(j.msg, toStr(j.message, toStr(m.msg, toStr(m.text, toStr(m.content)))));
+  const title = toStr(j.title);
+
+  const song = asMap(j.song !== undefined ? j.song : (j.songInfo !== undefined ? j.songInfo : asMap(j.resource).song));
+  const playlist = asMap(j.playlist !== undefined
+    ? j.playlist
+    : (j.playList !== undefined ? j.playList : j.playlistInfo));
+  let shareLine = '';
+  if (Object.keys(song).length) {
+    const songName = toStr(song.name, toStr(song.title, title));
+    const artistName = toStr(song.artistName,
+      toStr(asMap(song.artist).name,
+        joinEventNames(song.artists !== undefined ? song.artists : song.ar)));
+    const bits = [];
+    if (songName) bits.push(songName);
+    if (artistName) bits.push(artistName);
+    if (bits.length) shareLine = '分享歌曲：' + bits.join(' - ');
+  } else if (Object.keys(playlist).length) {
+    const playlistName = toStr(playlist.name, toStr(playlist.title, title));
+    const creator = asMap(playlist.creator);
+    const creatorName = toStr(playlist.creatorName,
+      toStr(creator.nickname, toStr(creator.name, toStr(playlist.nickname))));
+    const bits = [];
+    if (playlistName) bits.push(playlistName);
+    if (creatorName) bits.push(creatorName);
+    if (bits.length) shareLine = '分享歌单：' + bits.join(' - ');
+  }
+
+  const imageUrls = [];
+  const rawImages = m.imageUrls !== undefined ? m.imageUrls : m.pics;
+  for (const e of asList(rawImages)) {
+    let url = '';
+    if (typeof e === 'string') {
+      url = toStr(e);
+    } else if (e && typeof e === 'object') {
+      const em = asMap(e);
+      url = toStr(em.originUrl,
+        toStr(em.url, toStr(em.imageUrl, toStr(em.squareUrl))));
+    }
+    if (url) imageUrls.push(url);
+  }
+
+  const textParts = [];
+  if (shareLine) textParts.push(shareLine);
+  if (msg) textParts.push(msg);
+  return {
+    id: toStr(m.id, toStr(m.eventId)),
+    type: toStr(m.type),
+    text: textParts.join('\n'),
+    timeMs: toInt(m.eventTime, toInt(m.timeMs, toInt(m.timestamp, toInt(m.time)))),
+    imageUrls,
+  };
+}
 function dtoComment(raw) {
   const m = asMap(raw);
   const user = asMap(m.user);
@@ -755,6 +841,135 @@ async function weapi(path, payload) {
   return weapiAt('/weapi/' + path, payload);
 }
 
+// 社交列表接口在不同版本网易云后端存在路径迁移：保留主路径并在 404 / 400 /
+// 宿主路由未命中时回退到实测可用路径，成功一次后记住当前会话应走的路径。
+let followersUseAlternate = false;
+let eventsUseFallback = false;
+function endpointMismatch(e) {
+  if (e instanceof NcmError) {
+    const code = Number(e.code);
+    return code === 404 || code === 400;
+  }
+  return true;
+}
+function normalizeSocialError(e) {
+  if (e instanceof NcmError && Number(e.code) === 301
+    && !/登录/.test(String(e.message || ''))) {
+    return new NcmError(301, '登录状态已失效，请重新登录网易云账号', e.payload);
+  }
+  return e;
+}
+function extractEventPage(json, limit) {
+  const root = asMap(json);
+  const data = asMap(root.data);
+  const raw = root.events !== undefined ? root.events : data.events;
+  if (!Array.isArray(raw)) throw new NcmError(-1, '用户动态响应格式异常');
+  const rawMore = root.more !== undefined ? root.more : data.more;
+  let more = false;
+  if (rawMore !== undefined) {
+    more = rawMore === true || rawMore === 'true' || rawMore === 1;
+  } else {
+    more = raw.length >= (toInt(limit, 30) > 0 ? toInt(limit, 30) : 30);
+  }
+  const nextLasttime = root.lasttime !== undefined ? root.lasttime : data.lasttime;
+  return { events: raw, more, nextLasttime };
+}
+async function fetchFollowersPage(uid, cursor) {
+  const getPayload = {
+    userId: uid, time: '0', limit: '30', offset: '0', getcounts: 'true',
+  };
+  if (cursor !== '') getPayload.lasttime = cursor;
+  const altPayload = { uid: String(uid), limit: '30', offset: '0' };
+  if (cursor !== '') altPayload.lasttime = cursor;
+  const callGet = async () => {
+    const json = await weapi('user/getfolloweds/' + uid, getPayload);
+    requireSuccessCode(json, 'user/getfolloweds');
+    if (!Array.isArray(json.followeds)) throw new NcmError(-1, '粉丝列表响应格式异常');
+    return json;
+  };
+  const callAlt = async () => {
+    const json = await weapi('user/followeds/' + uid, altPayload);
+    requireSuccessCode(json, 'user/followeds');
+    if (!Array.isArray(json.followeds)) throw new NcmError(-1, '粉丝列表响应格式异常');
+    return json;
+  };
+  if (!followersUseAlternate) {
+    try {
+      return await callGet();
+    } catch (e) {
+      if (!endpointMismatch(e)) throw e;
+      let json;
+      try {
+        json = await callAlt();
+      } catch (e2) {
+        throw (e2 instanceof NcmError ? e2 : e);
+      }
+      followersUseAlternate = true;
+      return json;
+    }
+  }
+  try {
+    return await callAlt();
+  } catch (e) {
+    if (!endpointMismatch(e)) throw e;
+    let json;
+    try {
+      json = await callGet();
+    } catch (e2) {
+      throw (e2 instanceof NcmError ? e2 : e);
+    }
+    followersUseAlternate = false;
+    return json;
+  }
+}
+async function fetchEventsPage(uid, limit, lasttime) {
+  const callPrimary = async () => {
+    // 协议要求：/user/event 传 uid、limit、lasttime，offset 不能直接当 lasttime。
+    const json = await weapi('user/event', {
+      uid: String(uid), limit: String(limit), lasttime: String(lasttime),
+    });
+    requireSuccessCode(json, 'user/event');
+    return json;
+  };
+  const callFallback = async () => {
+    const json = await weapi('event/get/' + uid, {
+      getcounts: true, time: lasttime, limit: String(limit), total: false,
+    });
+    requireSuccessCode(json, 'event/get');
+    return json;
+  };
+  if (!eventsUseFallback) {
+    try {
+      return await callPrimary();
+    } catch (e) {
+      if (!endpointMismatch(e)) throw e;
+      // 2026-12-24 实测 /weapi/user/event 返回 404，可用接口为 /weapi/event/get/{uid}。
+      hostLog('user/event 404, fallback event/get/' + uid);
+      let json;
+      try {
+        json = await callFallback();
+      } catch (e2) {
+        throw (e2 instanceof NcmError ? e2 : e);
+      }
+      eventsUseFallback = true;
+      return json;
+    }
+  }
+  try {
+    return await callFallback();
+  } catch (e) {
+    if (!endpointMismatch(e)) throw e;
+    let json;
+    try {
+      json = await callPrimary();
+    } catch (e2) {
+      throw (e2 instanceof NcmError ? e2 : e);
+    }
+    eventsUseFallback = false;
+    return json;
+  }
+}
+
 const ncm = {
   async qrKey() {
     const json = await weapi('login/qrcode/unikey', { type: '3', noCheckToken: 'true' });
@@ -929,7 +1144,99 @@ const ncm = {
     const json = await weapi('user/getfollows/' + uid, {
       limit: String(limit), offset: String(offset),
     });
-    return asList(json.follow);
+    requireSuccessCode(json, 'user/getfollows');
+    if (!Array.isArray(json.follow)) throw new NcmError(-1, '关注列表响应格式异常');
+    return json.follow;
+  },
+  async userFollowers(uid, limit, offset) {
+    if (!hasLoginCookie()) {
+      throw new NcmError(301, '当前未登录网易云账号，无法查看粉丝列表');
+    }
+    const lim = toInt(limit, 30) > 0 ? toInt(limit, 30) : 30;
+    const off = Math.max(0, toInt(offset, 0));
+    const out = [];
+    const seen = {};
+    let skipped = 0;
+    let cursor = '';
+    let lastTime = '';
+    for (let pageNo = 0; pageNo < 200 && out.length < lim; pageNo++) {
+      let json;
+      try {
+        json = await fetchFollowersPage(uid, cursor);
+      } catch (e) {
+        throw normalizeSocialError(e);
+      }
+      const raw = json.followeds;
+      if (!raw.length) break;
+      let nextCursor = '';
+      for (const item of raw) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const m = asMap(item);
+        const timeVal = toStr(m.time);
+        if (timeVal) {
+          nextCursor = timeVal;
+          lastTime = timeVal;
+        }
+        const id = toInt(m.userId);
+        const key = id > 0 ? String(id) : '';
+        if (key) {
+          if (seen[key]) continue;
+          seen[key] = true;
+        }
+        if (skipped < off) {
+          skipped++;
+          continue;
+        }
+        out.push(item);
+        if (out.length >= lim) break;
+      }
+      if (out.length >= lim) break;
+      const hasMore = json.more === true || json.more === 'true'
+        || json.more === 1 || json.more === '1';
+      if (!hasMore) break;
+      const cursorNext = nextCursor || lastTime || toStr(json.lasttime);
+      if (!cursorNext || cursorNext === String(cursor)) break;
+      cursor = cursorNext;
+    }
+    return out;
+  },
+  async userEvents(uid, limit, offset) {
+    const lim = toInt(limit, 30) > 0 ? toInt(limit, 30) : 30;
+    const off = Math.max(0, toInt(offset, 0));
+    const out = [];
+    const seen = {};
+    let skipped = 0;
+    let cursor = -1;
+    for (let pageNo = 0; pageNo < 200 && out.length < lim; pageNo++) {
+      const json = await fetchEventsPage(uid, lim, cursor);
+      const pageData = extractEventPage(json, lim);
+      const raw = pageData.events;
+      if (!raw.length) break;
+      let progressed = false;
+      for (const item of raw) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+        const m = asMap(item);
+        const id = toStr(m.id, toStr(m.eventId));
+        if (id) {
+          if (seen[id]) continue;
+          seen[id] = true;
+        }
+        progressed = true;
+        if (skipped < off) {
+          skipped++;
+          continue;
+        }
+        out.push(item);
+        if (out.length >= lim) break;
+      }
+      if (out.length >= lim) break;
+      if (!pageData.more) break;
+      const nextCursor = toInt(pageData.nextLasttime, -999999);
+      if (nextCursor === -999999 || nextCursor === cursor) break;
+      if (!progressed) break;
+      cursor = nextCursor;
+    }
+    return out;
   },
   async artistSublist(limit, offset) {
     const json = await weapi('artist/sublist', {
@@ -1058,7 +1365,9 @@ function page(items, total, offset, limit) {
 
 const CAPABILITIES = [
   'search', 'track', 'stream', 'lyric', 'playlist', 'recommend', 'recommend.daily', 'fm',
-  'podcast', 'auth', 'comment', 'artist', 'album', 'chart', 'user', 'wiki', 'mv',
+  'podcast', 'auth', 'comment', 'artist', 'album', 'chart', 'user',
+  'user.follows', 'user.followers', 'user.events',
+  'user.subscribedArtists', 'user.subscribedAlbums', 'wiki', 'mv',
 ];
 
 async function dispatch(method, p) {
@@ -1402,7 +1711,18 @@ async function dispatch(method, p) {
       return dtoUserLevel(await ncm.userLevel());
     case 'user.follows': {
       const list = await ncm.userFollows(i('uid'), i('limit', 30), i('offset'));
-      return list.filter((e) => e && typeof e === 'object').map((e) => dtoUserInfo(e));
+      return list.filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+        .map((e) => dtoUserInfo(e));
+    }
+    case 'user.followers': {
+      const list = await ncm.userFollowers(i('uid'), i('limit', 30), i('offset'));
+      return list.filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+        .map((e) => dtoUserInfo(e));
+    }
+    case 'user.events': {
+      const list = await ncm.userEvents(i('uid'), i('limit', 30), i('offset'));
+      return list.filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+        .map((e) => dtoEvent(e));
     }
     case 'user.subscribedArtists': {
       const list = await ncm.artistSublist(i('limit', 30), i('offset'));
