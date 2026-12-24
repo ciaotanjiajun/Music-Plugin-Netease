@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.24.9
+ * @version 2026.12.24.10
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：YYYY.MM.DD 发 GitHub Release；YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版）发 Pre-release（prerelease=true）。
-const PLUGIN_VERSION = '2026.12.24.9';
+const PLUGIN_VERSION = '2026.12.24.10';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -445,7 +445,7 @@ function dtoPlaylists(raw) {
 function dtoArtist(raw) {
   const m = asMap(raw);
   return {
-    id: toInt(m.id),
+    id: toInt(m.id, toInt(m.artistId)),
     name: toStr(m.name),
     avatarUrl: toStr(m.avatarUrl, toStr(m.img1v1Url, toStr(m.picUrl, toStr(m.coverUrl)))),
     briefDesc: toStr(m.briefDesc, toStr(m.description)),
@@ -461,7 +461,7 @@ function dtoAlbum(raw) {
     artistName = toStr(asMap(m.artists[0]).name);
   }
   return {
-    id: toInt(m.id),
+    id: toInt(m.id, toInt(m.albumId)),
     name: toStr(m.name),
     coverUrl: toStr(m.coverUrl, toStr(m.picUrl, toStr(m.coverImgUrl))),
     artistName,
@@ -475,6 +475,9 @@ function dtoUserInfo(raw, recentSongs) {
   const recent = recentSongs !== undefined
     ? (Array.isArray(recentSongs) ? recentSongs : [])
     : (Array.isArray(m.recentSongs) ? dtoTracks(m.recentSongs) : []);
+  const hasListenSongs = (profile.listenSongs !== undefined && profile.listenSongs !== null
+    && profile.listenSongs !== '')
+    || (m.listenSongs !== undefined && m.listenSongs !== null && m.listenSongs !== '');
   return {
     userId: toInt(profile.userId),
     nickname: toStr(profile.nickname),
@@ -483,7 +486,8 @@ function dtoUserInfo(raw, recentSongs) {
     follows: toInt(profile.follows),
     followeds: toInt(profile.followeds),
     eventCount: toInt(profile.eventCount),
-    listenSongs: toInt(profile.listenSongs, toInt(m.listenSongs)),
+    // user/detail 本身不含听歌量；未知时返回 null，避免把缺失字段伪装成真实的 0。
+    listenSongs: hasListenSongs ? toInt(profile.listenSongs, toInt(m.listenSongs)) : null,
     birthdayMs: toInt(profile.birthdayMs, toInt(profile.birthday)),
     province: toInt(profile.province),
     city: toInt(profile.city),
@@ -675,6 +679,13 @@ function dtoRecentVoice(item) {
     const v = asMap(m[k]);
     if (Object.keys(v).length) { p = v; break; }
   }
+  if (p === m) {
+    // /api/play-record/voice/list 的真实条目把节目数据包在 data.pubDJProgramData 中。
+    const data = asMap(m.data);
+    const pub = asMap(data.pubDJProgramData);
+    if (Object.keys(pub).length) p = pub;
+    else if (Object.keys(data).length) p = data;
+  }
   const main = asMap(p.mainSong);
   const simple = asMap(p.simpleSong);
   const al = asMap(simple.al !== undefined ? simple.al : simple.album);
@@ -719,7 +730,7 @@ function recentVoiceItems(json) {
   if (Array.isArray(data.items)) return data.items;
   const inner = asMap(data.data);
   if (Array.isArray(inner.list)) return inner.list;
-  return [];
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -955,7 +966,9 @@ async function weapiAtHost(host, urlPath, payload) {
   });
   const json = parseApiJson(resp);
   const code = toInt(json.code, -1);
-  const allowed = [200, 800, 801, 802, 803];
+  const allowed = urlPath === '/weapi/login/qrcode/client/login'
+    ? [200, 800, 801, 802, 803]
+    : [200];
   if (allowed.indexOf(code) < 0) {
     // 登录失败时保持现有 Cookie 状态不变，避免清理或覆盖已有登录态。
     throw logAndBuildApiError(urlPath, json);
@@ -1348,7 +1361,8 @@ const ncm = {
     const json = await weapi('user/playlist', {
       uid: String(uidNum), limit: String(lim), offset: String(off), includeVideo: 'true',
     });
-    return asList(json.playlist);
+    if (!Array.isArray(json.playlist)) throw new NcmError(-1, '歌单列表响应格式异常');
+    return json.playlist;
   },
   async playlistDetail(id) {
     const json = await weapi('v6/playlist/detail', { id: String(id), n: '100000', s: '8' });
@@ -1575,7 +1589,16 @@ const ncm = {
     }
   },
   async songWiki(id) { return weapi('song/play/about/block/page', { songId: id }); },
-  async userLevel() { return weapi('user/level'); },
+  async userLevel() {
+    const json = await weapi('user/level');
+    const root = asMap(json);
+    const d = root.data && typeof root.data === 'object' ? asMap(root.data) : root;
+    if (d.level === undefined || d.level === null || d.level === ''
+      || !isFinite(Number(d.level))) {
+      throw new NcmError(-1, '用户等级响应缺少等级数据');
+    }
+    return json;
+  },
   async userFollows(uid, limit, offset) {
     const json = await weapi('user/getfollows/' + uid, {
       limit: String(limit), offset: String(offset),
@@ -1675,16 +1698,24 @@ const ncm = {
     return out;
   },
   async artistSublist(limit, offset) {
+    if (!hasLoginCookie()) {
+      throw new NcmError(301, '当前未登录网易云账号，无法查看收藏的歌手');
+    }
     const json = await weapi('artist/sublist', {
       limit: String(limit), offset: String(offset),
     });
-    return asList(json.data);
+    if (!Array.isArray(json.data)) throw new NcmError(-1, '收藏的歌手响应格式异常');
+    return json.data;
   },
   async albumSublist(limit, offset) {
+    if (!hasLoginCookie()) {
+      throw new NcmError(301, '当前未登录网易云账号，无法查看收藏的专辑');
+    }
     const json = await weapi('album/sublist', {
       limit: String(limit), offset: String(offset),
     });
-    return asList(json.data);
+    if (!Array.isArray(json.data)) throw new NcmError(-1, '收藏的专辑响应格式异常');
+    return json.data;
   },
   async likedSongIds(uid) {
     const uidNum = toInt(uid, 0);
@@ -1779,7 +1810,15 @@ const ncm = {
     return toInt(json.id);
   },
   async playlistSubscribe(id, t) {
-    await weapi('playlist/' + id + '/subscribe', { t });
+    const pid = toInt(id, 0);
+    if (pid <= 0) throw new NcmError('bad_request', '歌单 ID 无效');
+    if (toInt(t, 1) === 0) {
+      // 2026-12-24 实测取消收藏走 playlist/unsubscribe；旧 playlist/{id}/subscribe 返回 404。
+      await weapi('playlist/unsubscribe', { id: String(pid) });
+    } else {
+      // 2026-12-24 实测收藏歌单使用 /weapi/playlist/subscribe + t=1，随后 detail.subscribed=true。
+      await weapi('playlist/subscribe', { id: String(pid), t: 1 });
+    }
   },
   async weapiFirstOk(paths, payload) {
     let last = null;
@@ -1822,21 +1861,100 @@ const ncm = {
     await weapi('radio/trash/add', { songId: id, alg: 'RT', time: '25' });
   },
   async playlistReorder(pid, orderedIds) {
-    if (!orderedIds.length) return;
-    await weapi('playlist/manipulate/tracks', {
-      op: 'update', pid,
-      trackIds: '[' + orderedIds.join(',') + ']', ime: 'true',
-    });
+    const unique = [];
+    const seen = {};
+    for (const raw of asList(orderedIds)) {
+      const id = toInt(raw, -1);
+      if (id <= 0) throw new NcmError('bad_request', '排序歌曲 ID 无效');
+      if (seen[id]) continue;
+      seen[id] = true;
+      unique.push(id);
+    }
+    if (!unique.length) throw new NcmError('bad_request', '排序歌曲列表不能为空');
+    const detail = await this.playlistDetail(pid);
+    if (toInt(detail.specialType, 0) === 5) {
+      throw new NcmError(-1, '「喜欢的音乐」歌单不支持调整歌曲顺序');
+    }
+    if (detail.subscribed === true) {
+      throw new NcmError(-1, '收藏的歌单不支持调整歌曲顺序');
+    }
+    const current = extractPlaylistTrackIds(detail);
+    if (current === null) throw new NcmError(-1, '歌单详情响应格式异常');
+    if (!current.length) throw new NcmError(-1, '歌单暂无可排序歌曲');
+    const sortedCurrent = current.slice().sort((a, b) => a - b);
+    const sortedUnique = unique.slice().sort((a, b) => a - b);
+    let sameSet = sortedCurrent.length === sortedUnique.length;
+    if (sameSet) {
+      for (let i = 0; i < sortedCurrent.length; i++) {
+        if (sortedCurrent[i] !== sortedUnique[i]) { sameSet = false; break; }
+      }
+    }
+    if (!sameSet) {
+      throw new NcmError(-1, '排序列表与歌单当前歌曲不一致，请刷新后重试');
+    }
+    let alreadyOrdered = current.length === unique.length;
+    if (alreadyOrdered) {
+      for (let i = 0; i < unique.length; i++) {
+        if (current[i] !== unique[i]) { alreadyOrdered = false; break; }
+      }
+    }
+    if (alreadyOrdered) return;
+    hostLog('playlist.reorder start pid=' + pid + ' count=' + unique.length);
+    try {
+      // 2026-12-24 实测 playlist/manipulate/tracks op=update 返回 200 但服务端顺序不变；
+      // 改用真实生效的 del 后按目标顺序 add，并在结束后重新拉取详情校验。
+      // 实测 add 会把传入曲目按反向落到歌单里，因此这里反向提交，落盘顺序才与目标顺序一致。
+      await this.playlistTracks(pid, current, false);
+      await this.playlistTracks(pid, unique.slice().reverse(), true);
+    } catch (e) {
+      const code = e instanceof NcmError ? e.code : -1;
+      const msg = String(e && e.message ? e.message : e);
+      hostLog('playlist.reorder failed pid=' + pid + ' code=' + code + ' msg=' + msg);
+      try {
+        const partial = extractPlaylistTrackIds(await this.playlistDetail(pid));
+        if (partial && partial.length) await this.playlistTracks(pid, partial, false);
+        await this.playlistTracks(pid, current.slice().reverse(), true);
+      } catch (re) {
+        hostLog('playlist.reorder restore failed pid=' + pid + ' msg='
+          + String(re && re.message ? re.message : re));
+      }
+      throw e instanceof NcmError ? e : new NcmError(-1, '歌单排序失败：' + msg);
+    }
+    const finalIds = extractPlaylistTrackIds(await this.playlistDetail(pid));
+    let ok = Array.isArray(finalIds) && finalIds.length === unique.length;
+    if (ok) {
+      for (let i = 0; i < unique.length; i++) {
+        if (finalIds[i] !== unique[i]) { ok = false; break; }
+      }
+    }
+    if (!ok) {
+      hostLog('playlist.reorder verify failed pid=' + pid + ' expected=' + unique.join(',')
+        + ' got=' + (Array.isArray(finalIds) ? finalIds.join(',') : 'null'));
+      try {
+        if (finalIds && finalIds.length) await this.playlistTracks(pid, finalIds, false);
+        await this.playlistTracks(pid, current.slice().reverse(), true);
+      } catch (re) {
+        hostLog('playlist.reorder restore failed pid=' + pid + ' msg='
+          + String(re && re.message ? re.message : re));
+      }
+      throw new NcmError(-1, '歌单排序未生效');
+    }
+    hostLog('playlist.reorder ok pid=' + pid + ' count=' + unique.length);
   },
   async djProgramRecommend(limit) {
     const json = await weapi('personalized/djprogram', { limit: String(limit) });
     return asList(json.result);
   },
   async djPrograms(radioId, limit, offset, asc) {
-    const json = await weapi('dj/program/' + radioId, {
-      limit: String(limit), offset: String(offset), asc: String(asc),
+    // 2026-12-24 实测 dj/program/{radioId} 返回空 programs，真实节目列表接口为 dj/program/byradio。
+    const json = await weapi('dj/program/byradio', {
+      radioId: String(radioId),
+      limit: String(limit),
+      offset: String(offset),
+      asc: asc ? 'true' : 'false',
     });
-    return asList(json.programs);
+    if (!Array.isArray(json.programs)) throw new NcmError(-1, '播客节目列表响应格式异常');
+    return json.programs;
   },
   async djSubed(limit, offset) {
     const json = await weapi('djradio/get/subed', {
@@ -1857,10 +1975,15 @@ const ncm = {
 // ---------------------------------------------------------------------------
 
 function page(items, total, offset, limit) {
+  const list = Array.isArray(items) ? items : [];
+  const lim = toInt(limit, 0) > 0 ? toInt(limit, 0) : list.length;
+  const off = Math.max(0, toInt(offset, 0));
+  const sliced = lim > 0 && list.length > lim ? list.slice(0, lim) : list;
+  const totalNum = toInt(total, sliced.length);
   return {
-    items,
-    total,
-    hasMore: total > 0 ? offset + items.length < total : items.length >= limit,
+    items: sliced,
+    total: totalNum,
+    hasMore: totalNum > 0 ? off + sliced.length < totalNum : sliced.length >= lim && lim > 0,
   };
 }
 
@@ -2094,6 +2217,14 @@ async function dispatch(method, p) {
         .filter((e) => e && typeof e === 'object').map((e) => dtoArtist(e));
       return page(items, toInt(r.artistCount), i('offset'), i('limit', 30));
     }
+    case 'search.albums': {
+      const raw = await ncm.search(s('q'), 10, i('limit', 30), i('offset'));
+      const r = raw.result && typeof raw.result === 'object' ? asMap(raw.result) : raw;
+      const items = asList(r.albums)
+        .filter((e) => e && typeof e === 'object').map((e) => dtoAlbum(e))
+        .filter((a) => a.id > 0);
+      return page(items, toInt(r.albumCount), i('offset'), i('limit', 30));
+    }
     case 'search.users': {
       const raw = await ncm.search(s('q'), 1002, i('limit', 30), i('offset'));
       const r = raw.result && typeof raw.result === 'object' ? asMap(raw.result) : raw;
@@ -2176,10 +2307,16 @@ async function dispatch(method, p) {
     }
     case 'artist.detail': {
       const raw = await ncm.artistDetail(i('id'));
-      return { artist: dtoArtist(raw.artist), hotSongs: dtoTracks(raw.hotSongs) };
+      const artistRaw = raw && raw.artist && typeof raw.artist === 'object' && !Array.isArray(raw.artist)
+        ? raw.artist : null;
+      if (!artistRaw || toInt(artistRaw.id, toInt(artistRaw.artistId)) <= 0) {
+        throw new NcmError(-1, '歌手详情响应缺少歌手信息');
+      }
+      return { artist: dtoArtist(artistRaw), hotSongs: dtoTracks(raw.hotSongs) };
     }
     case 'artist.songs': {
       const raw = await ncm.artistSongs(i('id'), i('offset'), i('limit', 100));
+      if (!raw || !Array.isArray(raw.songs)) throw new NcmError(-1, '歌手歌曲响应格式异常');
       const items = dtoTracks(raw.songs);
       const r = page(items, toInt(raw.total, items.length), i('offset'), i('limit', 100));
       r.hasMore = raw.more === true;
@@ -2187,7 +2324,12 @@ async function dispatch(method, p) {
     }
     case 'album.detail': {
       const raw = await ncm.albumDetail(i('id'));
-      const info = dtoAlbum(raw.album);
+      const albumRaw = raw && raw.album && typeof raw.album === 'object' && !Array.isArray(raw.album)
+        ? raw.album : null;
+      if (!albumRaw || toInt(albumRaw.id, toInt(albumRaw.albumId)) <= 0) {
+        throw new NcmError(-1, '专辑详情响应缺少专辑信息');
+      }
+      const info = dtoAlbum(albumRaw);
       return { album: info, tracks: dtoTracks(raw.songs, info.coverUrl || '') };
     }
     case 'comments.get': {
@@ -2222,39 +2364,85 @@ async function dispatch(method, p) {
         .map((e) => dtoPodcastEpisode(e, showId, showName));
     }
     case 'search.podcastShows': {
-      const raw = await ncm.search(s('q'), 1009, i('limit', 30), i('offset'));
+      // 2026-12-24 实测 search/get type=1009 忽略 limit/offset：只从 offset=0 返回固定 30 条，
+      // 因此这里固定拉取第一页并在本地按 offset/limit 切片。
+      const lim = i('limit', 30) > 0 ? i('limit', 30) : 30;
+      const off = Math.max(0, i('offset', 0));
+      const raw = await ncm.search(s('q'), 1009, 30, 0);
       const r = raw.result && typeof raw.result === 'object' ? asMap(raw.result) : raw;
       const list = asList(r.djRadios !== undefined ? r.djRadios : (r.djprograms !== undefined ? r.djprograms : []));
-      const items = list.filter((e) => e && typeof e === 'object').map(dtoPodcastShow);
-      const total = toInt(r.djRadiosCount !== undefined ? r.djRadiosCount : r.djProgramCount, items.length);
-      return page(items, total, i('offset'), i('limit', 30));
+      const all = list.filter((e) => e && typeof e === 'object').map(dtoPodcastShow);
+      const items = all.slice(off, off + lim);
+      return page(items, all.length, off, lim);
     }
     case 'podcast.subscribed': {
       const list = await ncm.djSubed(i('limit', 30), i('offset'));
       return list.filter((e) => e && typeof e === 'object').map(dtoPodcastShow);
     }
     case 'podcast.recentVoices': {
-      const json = await ncm.recentVoices(i('limit', 50));
-      return recentVoiceItems(json)
+      const lim = i('limit', 50) > 0 ? i('limit', 50) : 50;
+      const json = await ncm.recentVoices(lim);
+      const rawList = recentVoiceItems(json);
+      if (rawList === null) throw new NcmError(-1, '最近收听响应格式异常');
+      return rawList
         .filter((e) => e && typeof e === 'object')
         .map(dtoRecentVoice)
-        .filter((e) => e !== null);
+        .filter((e) => e !== null)
+        .slice(0, lim);
     }
 
     // 用户 / 社交
     case 'user.detail': {
       const uid = i('uid');
       const raw = await ncm.userDetail(uid);
+      let detailRaw = raw;
+      const hasProfile = raw && raw.profile && typeof raw.profile === 'object' && !Array.isArray(raw.profile);
+      const profileObj = hasProfile ? raw.profile : null;
+      const hasListen = profileObj
+        ? (profileObj.listenSongs !== undefined && profileObj.listenSongs !== null && profileObj.listenSongs !== '')
+        : (raw && raw.listenSongs !== undefined && raw.listenSongs !== null && raw.listenSongs !== '');
+      if (!hasListen && uid > 0) {
+        try {
+          const lvlRaw = await ncm.userLevel();
+          const lvlRoot = asMap(lvlRaw);
+          const lvlData = lvlRoot.data && typeof lvlRoot.data === 'object' ? asMap(lvlRoot.data) : lvlRoot;
+          const lvlUid = toInt(lvlData.userId, 0);
+          if ((lvlUid === 0 || lvlUid === uid)
+            && (lvlData.listenSongs !== undefined || lvlData.nowPlayCount !== undefined)) {
+            const realListen = toInt(lvlData.listenSongs, toInt(lvlData.nowPlayCount));
+            if (profileObj) {
+              detailRaw = Object.assign({}, raw, {
+                profile: Object.assign({}, profileObj, { listenSongs: realListen }),
+              });
+            } else if (raw && typeof raw === 'object') {
+              detailRaw = Object.assign({}, raw, { listenSongs: realListen });
+            }
+          }
+        } catch (e) {
+          hostLog('user.detail userLevel failed uid=' + uid
+            + ' code=' + (e && e.code !== undefined ? e.code : '-')
+            + ' msg=' + (e && e.message ? e.message : e));
+        }
+      }
       let recentSongs = [];
+      let recentFailed = false;
+      let recentError = '';
       try {
         const limit = i('limit', 30);
         recentSongs = parseRecentSongs(await ncm.recentSongs(limit), limit);
       } catch (e) {
+        recentFailed = true;
+        recentError = String(e && e.message ? e.message : e);
         hostLog('user.detail recentSongs failed uid=' + uid
           + ' code=' + (e && e.code !== undefined ? e.code : '-')
-          + ' msg=' + (e && e.message ? e.message : e));
+          + ' msg=' + recentError);
       }
-      return dtoUserInfo(raw, recentSongs);
+      const detail = dtoUserInfo(detailRaw, recentSongs);
+      if (recentFailed) {
+        detail.recentSongsFailed = true;
+        detail.recentSongsError = recentError;
+      }
+      return detail;
     }
     case 'user.level':
       return dtoUserLevel(await ncm.userLevel());
@@ -2275,11 +2463,21 @@ async function dispatch(method, p) {
     }
     case 'user.subscribedArtists': {
       const list = await ncm.artistSublist(i('limit', 30), i('offset'));
-      return list.filter((e) => e && typeof e === 'object').map((e) => dtoArtist(e));
+      const items = list.filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+        .map((e) => dtoArtist(e)).filter((e) => e.id > 0);
+      if (list.length > 0 && items.length === 0) {
+        throw new NcmError(-1, '收藏的歌手列表缺少有效 ID');
+      }
+      return items;
     }
     case 'user.subscribedAlbums': {
       const list = await ncm.albumSublist(i('limit', 30), i('offset'));
-      return list.filter((e) => e && typeof e === 'object').map((e) => dtoAlbum(e));
+      const items = list.filter((e) => e && typeof e === 'object' && !Array.isArray(e))
+        .map((e) => dtoAlbum(e)).filter((e) => e.id > 0);
+      if (list.length > 0 && items.length === 0) {
+        throw new NcmError(-1, '收藏的专辑列表缺少有效 ID');
+      }
+      return items;
     }
   }
   const err = new Error('method not found: ' + method);

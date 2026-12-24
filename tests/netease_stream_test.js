@@ -106,9 +106,9 @@ function assertContentHeaders(opts, expectedCookiePart) {
   {
     const h = makePlugin(async () => { throw new Error('no network expected'); });
     const hs = await h.plugin.dispatch('handshake', {});
-    assert.strictEqual(headerVersion, '2026.12.24.9', 'unexpected header version: ' + headerVersion);
-    assert.strictEqual(hs.plugin.version, '2026.12.24.9');
-    ok('handshake version is 2026.12.24.9');
+    assert.strictEqual(headerVersion, '2026.12.24.10', 'unexpected header version: ' + headerVersion);
+    assert.strictEqual(hs.plugin.version, '2026.12.24.10');
+    ok('handshake version is 2026.12.24.10');
   }
 
   // 2. 免费歌曲可取流，请求使用网页 UA / Referer / Origin 与 apiCookieHeader
