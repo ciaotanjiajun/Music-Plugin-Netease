@@ -154,9 +154,9 @@ function assertLoginHeaders(opts, expectedDeviceId) {
   {
     const h = makePlugin(async () => { throw new Error('no network expected'); });
     const hs = await h.plugin.dispatch('handshake', {});
-    assert.strictEqual(headerVersion, '2026.12.24.7', 'unexpected header version: ' + headerVersion);
-    assert.strictEqual(hs.plugin.version, '2026.12.24.7');
-    ok('handshake version is 2026.12.24.7');
+    assert.strictEqual(headerVersion, '2026.12.24.8', 'unexpected header version: ' + headerVersion);
+    assert.strictEqual(hs.plugin.version, '2026.12.24.8');
+    ok('handshake version is 2026.12.24.8');
   }
 
   // 2. 扫码创建/轮询使用 type=1，二维码 URL 含 chainId，deviceId 持久化并跨实例复用
@@ -425,9 +425,14 @@ function assertLoginHeaders(opts, expectedDeviceId) {
       deviceId: fixedDeviceId,
     };
     let attempts = 0;
+    let loginAttempts = 0;
     const h = makePlugin(async (opts) => {
       attempts++;
+      if (opts.url.includes('/weapi/nuser/account/get')) {
+        return json({ code: 200, profile: { userId: 7, nickname: '已有登录用户' } });
+      }
       if (opts.url === 'https://interface.music.163.com/eapi/w/login/cellphone') {
+        loginAttempts++;
         return json({
           code: 8822,
           msg: '当前登录存在安全风险，请稍后再试',
@@ -452,14 +457,14 @@ function assertLoginHeaders(opts, expectedDeviceId) {
     assert.ok(err, 'risk failure should reject');
     assert.strictEqual(err.code, 8822);
     assert.strictEqual(err.message, '网易云风控拦截，请暂停尝试并稍后再试，或改用扫码 / Cookie 登录');
-    assert.strictEqual(attempts, 1, 'login failure must not auto retry');
+    assert.strictEqual(loginAttempts, 1, 'login failure must not auto retry');
     assert.deepStrictEqual(JSON.parse(h.saved.ncm_cookies), initialCookies, 'login failure must preserve existing cookies');
     assert.strictEqual(h.saved.ncm_device_id, fixedDeviceId, 'login failure must not regenerate deviceId');
     assert.strictEqual((await h.plugin.dispatch('auth.state', {})).loggedIn, true);
     const exported = await h.plugin.dispatch('auth.cookie.export', {});
     assert.ok(exported.cookie.includes('MUSIC_U=existing-music-u'));
     assert.ok(!exported.cookie.includes('should-not-replace'));
-    assert.strictEqual(attempts, 1, 'checking auth state/export must not retry login');
+    assert.strictEqual(loginAttempts, 1, 'checking auth state/export must not retry login');
     ok('login failure keeps cookies/deviceId, does not retry or capture error cookies');
   }
 

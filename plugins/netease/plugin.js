@@ -1,7 +1,7 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.24.7
+ * @version 2026.12.24.8
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
  * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
@@ -10,7 +10,7 @@
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
-const PLUGIN_VERSION = '2026.12.24.7';
+const PLUGIN_VERSION = '2026.12.24.8';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -829,7 +829,11 @@ function loginRequestHeaders() {
   };
 }
 function apiCookieHeader() {
-  const base = cookieHeader();
+  // 内容接口与取流接口走网页请求环境，不能携带登录专用的 __remember_me。
+  const base = Object.keys(cookies)
+    .filter((k) => k !== '__remember_me')
+    .map((k) => k + '=' + cookies[k])
+    .join('; ');
   const extras = [];
   if (!Object.prototype.hasOwnProperty.call(cookies, 'os')) extras.push('os=pc');
   if (!Object.prototype.hasOwnProperty.call(cookies, 'appver')) {
@@ -837,6 +841,22 @@ function apiCookieHeader() {
   }
   if (!extras.length) return base;
   return (base ? base + '; ' : '') + extras.join('; ');
+}
+function apiRequestHeaders() {
+  return {
+    'User-Agent': UA,
+    'Referer': NCM_HOST + '/',
+    'Origin': NCM_HOST,
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'Cookie': apiCookieHeader(),
+  };
+}
+function isLoginApiPath(urlPath) {
+  return /^\/weapi\/login(\/|$)/.test(urlPath)
+    || /^\/eapi\/w\/login(\/|$)/.test(urlPath)
+    || urlPath === '/weapi/sms/captcha/sent'
+    || urlPath === '/weapi/logout'
+    || urlPath === '/weapi/nuser/account/get';
 }
 function mergeCookieString(raw) {
   if (!raw || typeof raw !== 'string') return;
@@ -929,7 +949,7 @@ async function weapiAtHost(host, urlPath, payload) {
   const resp = await httpRequest({
     url,
     method: 'POST',
-    headers: loginRequestHeaders(),
+    headers: isLoginApiPath(urlPath) ? loginRequestHeaders() : apiRequestHeaders(),
     body: 'params=' + encodeURIComponent(encrypted.params)
       + '&encSecKey=' + encodeURIComponent(encrypted.encSecKey),
   });
@@ -960,7 +980,7 @@ async function eapiAt(urlPath, payload) {
   const resp = await httpRequest({
     url,
     method: 'POST',
-    headers: loginRequestHeaders(),
+    headers: isLoginApiPath(urlPath) ? loginRequestHeaders() : apiRequestHeaders(),
     body: 'params=' + encodeURIComponent(params),
   });
   const json = parseApiJson(resp);
@@ -1117,6 +1137,92 @@ async function fetchEventsPage(uid, limit, lasttime) {
   }
 }
 
+function streamItemMeta(raw, fallbackLevel) {
+  const m = asMap(raw);
+  const free = m.freeTrialInfo;
+  return {
+    code: toInt(m.code, -1),
+    fee: toInt(m.fee, 0),
+    freeTrialInfo: free === undefined || free === null ? null : free,
+    level: m.level !== undefined && m.level !== null ? toStr(m.level) : toStr(fallbackLevel),
+    msg: toStr(m.msg || m.message || ''),
+  };
+}
+function hasStreamRestriction(meta) {
+  const m = asMap(meta);
+  const code = toInt(m.code, -1);
+  const fee = toInt(m.fee, 0);
+  const msg = toStr(m.msg);
+  return isLoginRiskBlocked(code, msg)
+    || code === 301 || code === 404 || code === -200 || code === -110
+    || fee > 0
+    || /VIP|会员|付费|购买|无版权|下架/i.test(msg);
+}
+function classifyStreamError(meta, networkFailed) {
+  const m = asMap(meta);
+  const code = toInt(m.code, -1);
+  const fee = toInt(m.fee, 0);
+  const free = m.freeTrialInfo === undefined ? null : m.freeTrialInfo;
+  const level = toStr(m.level);
+  const msg = toStr(m.msg);
+  let reason = 'no_url';
+  let message = '暂无可用播放地址';
+  if (networkFailed) {
+    reason = 'network_error';
+    message = '网络请求失败，请稍后重试';
+  } else if (isLoginRiskBlocked(code, msg)) {
+    reason = 'risk_blocked';
+    message = LOGIN_RISK_MESSAGE;
+  } else if (code === 301) {
+    reason = 'login_expired';
+    message = '网易云登录状态已失效，请重新登录';
+  } else if (code === 404 || code === -200) {
+    reason = 'copyright_unavailable';
+    message = '歌曲无版权或已下架';
+  } else if (code === -110 || fee === 1 || fee === 4 || fee === 8 || /VIP|会员|付费|购买/i.test(msg)) {
+    reason = 'vip_required';
+    message = '需要网易云会员或付费购买';
+  } else if (msg) {
+    message = msg;
+  }
+  return {
+    code,
+    fee,
+    freeTrialInfo: free,
+    level,
+    msg,
+    reason,
+    message,
+  };
+}
+function formatStreamFreeTrial(value) {
+  if (value === null || value === undefined) return 'null';
+  try { return JSON.stringify(value); } catch (_) { return String(value); }
+}
+function logStreamItem(stage, id, meta, hasUrl) {
+  const m = asMap(meta);
+  hostLog('stream.resolve ' + stage + ' id=' + id
+    + ' code=' + toInt(m.code, -1)
+    + ' fee=' + toInt(m.fee, 0)
+    + ' freeTrialInfo=' + formatStreamFreeTrial(m.freeTrialInfo)
+    + ' level=' + (toStr(m.level) || '-')
+    + ' msg=' + (toStr(m.msg) || '-')
+    + ' hasUrl=' + (hasUrl ? 'true' : 'false'));
+}
+function buildStreamError(id, meta, networkFailed) {
+  const c = classifyStreamError(meta, networkFailed);
+  return {
+    id: toInt(id, -1),
+    code: c.code,
+    fee: c.fee,
+    freeTrialInfo: c.freeTrialInfo,
+    level: c.level,
+    msg: c.msg,
+    reason: c.reason,
+    message: c.message,
+  };
+}
+
 const ncm = {
   async qrKey() {
     const json = await weapi('login/qrcode/unikey', { type: 1 });
@@ -1160,7 +1266,16 @@ const ncm = {
   },
   async account() {
     const json = await weapi('nuser/account/get');
-    return json.profile && typeof json.profile === 'object' ? json.profile : null;
+    if (json.profile && typeof json.profile === 'object') return json.profile;
+    if (json.account && typeof json.account === 'object') {
+      const a = json.account;
+      return {
+        userId: a.userId !== undefined ? a.userId : a.id,
+        nickname: a.nickname || a.userName || '',
+        avatarUrl: a.avatarUrl || '',
+      };
+    }
+    return null;
   },
   async logout() {
     try { await weapi('logout'); } catch (_) {}
@@ -1207,18 +1322,113 @@ const ncm = {
       320000: 'exhigh',
       999000: 'lossless',
     };
-    const level = levels[toInt(br, 320000)] || 'exhigh';
-    const json = await weapi('song/enhance/player/url/v1', {
-      ids: JSON.stringify(ids), level: level, encodeType: 'mp3',
-    });
-    const result = {};
-    for (const item of asList(json.data)) {
-      if (!item || typeof item !== 'object') continue;
-      const id = toInt(item.id, -1);
-      const url = item.url;
-      if (id >= 0 && typeof url === 'string' && url) result[String(id)] = url;
+    const brNum = toInt(br, 320000) || 320000;
+    const level = levels[brNum] || 'exhigh';
+    const requested = [];
+    const requestedSet = {};
+    for (const rawId of asList(ids)) {
+      const id = toInt(rawId, -1);
+      if (id < 0 || requestedSet[id]) continue;
+      requestedSet[id] = true;
+      requested.push(id);
     }
-    return result;
+    const urls = {};
+    const errors = {};
+    const metaById = {};
+    if (!requested.length) return { urls, errors };
+
+    let v1Failed = null;
+    try {
+      const json = await weapi('song/enhance/player/url/v1', {
+        ids: JSON.stringify(requested), level: level, encodeType: 'mp3',
+      });
+      hostLog('stream.resolve v1 ids=' + requested.join(',')
+        + ' code=' + toInt(json.code, 200) + ' msg=' + (toStr(json.msg || json.message) || '-'));
+      for (const item of asList(json.data)) {
+        if (!item || typeof item !== 'object') continue;
+        const id = toInt(item.id, -1);
+        if (id < 0 || !requestedSet[id]) continue;
+        const meta = streamItemMeta(item, level);
+        const url = typeof item.url === 'string' ? item.url.trim() : '';
+        metaById[String(id)] = meta;
+        logStreamItem('v1', id, meta, !!url);
+        if (url) urls[String(id)] = url;
+      }
+    } catch (e) {
+      v1Failed = e;
+      const code = e instanceof NcmError ? e.code : -1;
+      const msg = String(e && e.message ? e.message : e);
+      hostLog('stream.resolve v1 failed ids=' + requested.join(',') + ' code=' + code + ' msg=' + msg);
+      const meta = {
+        code,
+        fee: 0,
+        freeTrialInfo: null,
+        level,
+        msg,
+      };
+      for (const id of requested) {
+        metaById[String(id)] = meta;
+        logStreamItem('v1-error', id, meta, false);
+      }
+    }
+
+    let fallbackFailed = null;
+    if (!v1Failed) {
+      const missingIds = requested.filter((id) => !urls[String(id)]);
+      if (missingIds.length) {
+        hostLog('stream.resolve fallback song/enhance/player/url ids=' + missingIds.join(','));
+        try {
+          const fb = await weapi('song/enhance/player/url', {
+            ids: JSON.stringify(missingIds), br: brNum,
+          });
+          hostLog('stream.resolve fallback ids=' + missingIds.join(',')
+            + ' code=' + toInt(fb.code, 200) + ' msg=' + (toStr(fb.msg || fb.message) || '-'));
+          for (const item of asList(fb.data)) {
+            if (!item || typeof item !== 'object') continue;
+            const id = toInt(item.id, -1);
+            if (id < 0 || !requestedSet[id]) continue;
+            const fbMeta = streamItemMeta(item, level);
+            const url = typeof item.url === 'string' ? item.url.trim() : '';
+            logStreamItem('fallback', id, fbMeta, !!url);
+            const prev = metaById[String(id)];
+            if (url) {
+              urls[String(id)] = url;
+              metaById[String(id)] = fbMeta;
+            } else if (!prev) {
+              metaById[String(id)] = fbMeta;
+            } else if (hasStreamRestriction(fbMeta)) {
+              metaById[String(id)] = fbMeta;
+            } else if (!hasStreamRestriction(prev) && (fbMeta.code !== -1 || fbMeta.msg)) {
+              metaById[String(id)] = fbMeta;
+            }
+          }
+        } catch (e) {
+          fallbackFailed = e;
+          const code = e instanceof NcmError ? e.code : -1;
+          const msg = String(e && e.message ? e.message : e);
+          hostLog('stream.resolve fallback failed ids=' + missingIds.join(',') + ' code=' + code + ' msg=' + msg);
+        }
+      }
+    }
+
+    for (const id of requested) {
+      if (urls[String(id)]) continue;
+      const meta = metaById[String(id)] || {
+        code: -1, fee: 0, freeTrialInfo: null, level: level, msg: '',
+      };
+      let networkFailed = false;
+      if (v1Failed) {
+        networkFailed = !(v1Failed instanceof NcmError);
+      } else if (fallbackFailed && !hasStreamRestriction(meta)) {
+        networkFailed = true;
+      }
+      errors[String(id)] = buildStreamError(id, meta, networkFailed);
+      hostLog('stream.resolve error id=' + id
+        + ' reason=' + errors[String(id)].reason
+        + ' code=' + errors[String(id)].code
+        + ' msg=' + (errors[String(id)].msg || '-'));
+    }
+    return { urls, errors };
   },
   async songComments(id, limit, offset) {
     return weapi('v1/resource/comments/R_SO_4_' + id, {
@@ -1551,8 +1761,48 @@ async function dispatch(method, p) {
       return { ok: true };
 
     // 账号
-    case 'auth.state':
-      return { hasSession: hasLoginCookie(), loggedIn: hasLoginCookie() };
+    case 'auth.state': {
+      if (!hasLoginCookie()) return { hasSession: false, loggedIn: false };
+      try {
+        const profile = await ncm.account();
+        const valid = profile && (toInt(profile.userId, 0) > 0
+          || toInt(profile.id, 0) > 0 || toStr(profile.nickname));
+        if (valid) return { hasSession: true, loggedIn: true };
+        hostLog('auth.state expired profile=empty');
+        return {
+          hasSession: false,
+          loggedIn: false,
+          expired: true,
+          needLogin: true,
+          reason: 'login_expired',
+          message: '登录状态已失效，请重新登录网易云账号',
+        };
+      } catch (e) {
+        const code = e instanceof NcmError ? Number(e.code) : -1;
+        const msg = String(e && e.message ? e.message : e);
+        const expired = code === 301 || code === 302 || code === 800
+          || /(未登录|登录已失效|登录失效|登录过期|Cookie.*失效|账号.*失效|需要登录|HTTP\s*(401|403))/i.test(msg);
+        hostLog('auth.state verify ' + (expired ? 'expired' : 'failed')
+          + ' code=' + code + ' msg=' + (msg || '-'));
+        if (expired) {
+          return {
+            hasSession: false,
+            loggedIn: false,
+            expired: true,
+            needLogin: true,
+            reason: 'login_expired',
+            message: '登录状态已失效，请重新登录网易云账号',
+          };
+        }
+        // 网络异常或临时接口错误时保留已有 Cookie 登录态，提示稍后重试验证。
+        return {
+          hasSession: true,
+          loggedIn: true,
+          verified: false,
+          message: '暂时无法验证登录状态，请稍后重试',
+        };
+      }
+    }
     case 'auth.cookie.help':
       return {
         mode: 'single',
@@ -1645,7 +1895,8 @@ async function dispatch(method, p) {
       return dtoSongWiki(raw);
     }
     case 'stream.resolve': {
-      const urls = await ncm.songUrls(ints('ids'), i('br', 320000));
+      const resolved = await ncm.songUrls(ints('ids'), i('br', 320000));
+      const urls = asMap(resolved.urls);
       const out = {};
       for (const id of Object.keys(urls)) {
         // 网易云 CDN 同时支持 https；优先 https，避免 Android 9+ 明文流量策略拦截播放。
@@ -1655,6 +1906,8 @@ async function dispatch(method, p) {
           headers: { 'User-Agent': UA, 'Referer': NCM_HOST + '/' },
         };
       }
+      const errors = asMap(resolved.errors);
+      if (Object.keys(errors).length) out._errors = errors;
       return out;
     }
     case 'lyric.get': {
