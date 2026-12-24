@@ -9,7 +9,7 @@
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
-// 口径与主程序一致：正式版 YYYY.MM.DD（只有日期，发普通 GitHub Release）；测试/debug 版 YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版，发 Pre-release，prerelease=true）。
+// 口径与主程序一致：YYYY.MM.DD 发 GitHub Release；YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版）发 Pre-release（prerelease=true）。
 const PLUGIN_VERSION = '2026.12.24.8';
 
 // ---------------------------------------------------------------------------

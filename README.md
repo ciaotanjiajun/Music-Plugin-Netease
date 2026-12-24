@@ -45,7 +45,7 @@
 说明：
 
 - 当前源码：[`plugins/netease/plugin.js`](plugins/netease/plugin.js)，`@capabilities`：`search, track, stream, lyric, playlist, recommend, recommend.daily, fm, podcast, auth, comment, artist, album, chart, user, user.follows, user.followers, user.events, user.subscribedArtists, user.subscribedAlbums, wiki, mv`。
-- 插件分正式版 | 测试版双通道，随宿主「设置 → 更新渠道」切换；稳定版只接收正式版本，测试版可额外接收测试版更新。
+- 插件发布类型只由 tag 与 GitHub Release 的 Pre-release 标记区分；宿主「设置 → 更新渠道」按该标记选择可接收的更新。
 - 歌曲能否播放取决于账号版权 | 会员状态；逐字歌词 | 翻译 | 罗马音与音质档位取决于在线源返回的数据。
 
 ## 安装
@@ -72,9 +72,9 @@
 
 ## 发布与 CI
 
-推送 `main` 后由 GitHub Actions 自动发布，产物为 `netease.js`「内容与 `plugins/netease/plugin.js` 完全一致」。正式版发布为普通 Release，测试版发布为 Pre-release；宿主的「检查更新」与「一键更新」只接收正式版本。测试版仅供手动下载与测试，不进入正式版在线更新通道。
+推送 `main` 后由 GitHub Actions 自动发布，产物为 `netease.js`「内容与 `plugins/netease/plugin.js` 完全一致」。发布类型只由 tag 与 GitHub Release 的 Pre-release 标记区分；宿主「检查更新」与「一键更新」按 Release 的 Pre-release 标记与版本号规则选择可接收的产物。
 
-版本号口径：`YYYY.MM.DD` 为正式版，`YYYY.MM.DD.N` 为同一天第 N 个测试版；日期一律取实际发布当天「北京时间」，同一天多次发布只递增末尾序号，不发布未来日期版本。`plugin.js` 头部 `@version` 与 `PLUGIN_VERSION` 保持一致。
+版本号口径：`YYYY.MM.DD` 为日期版本，`YYYY.MM.DD.N` 为同一天第 N 个修订版本；发布日期一律取实际当天「北京时间」，同一天多次发布只递增末尾序号，不发布未来日期版本。`plugin.js` 头部 `@version` 与 `PLUGIN_VERSION` 保持一致。
 
 离线测试：`node tests/netease_stream_test.js`，覆盖免费取流、VIP 匿名无地址、内容与取流请求头隔离、旧接口回退、错误原因与元数据日志、网络失败、`auth.state` 过期识别及扫码 / Cookie 登录后取流；`node tests/netease_user_recent_test.js`，覆盖最近播放解析、去重、无效 id 过滤、默认 30 首截断、接口失败降级与 `user.level` 真实听歌量；`node tests/netease_user_social_test.js`，覆盖 `user.follows` / `user.followers` / `user.events` 的分页去重、错误处理、能力声明、分享文本与图片字段映射；`node tests/netease_login_test.js`，覆盖扫码 `type=1` 与 `chainId`、`deviceId` 持久化复用、短信发送参数、EAPI 加密登录、Cookie 持久化、请求环境与 `8821 / 8822` 风控及版本错误映射，并验证登录失败不自动重试、不重置 `deviceId`、不清空已有 Cookie。
 

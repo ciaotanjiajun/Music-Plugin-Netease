@@ -25,12 +25,12 @@ jobs:
         run: |
           v=$(sed -n 's/^ \* @version //p' plugins/netease/plugin.js | head -n 1 | tr -d '\r')
           if [ -z "$v" ]; then echo 'missing @version' >&2; exit 1; fi
-          # 与主程序一致的双通道口径：
-          #   正式版 YYYY.MM.DD   → 普通 GitHub Release（Latest，附 netease.js）
-          #   测试版 YYYY.MM.DD.N → Pre-release（prerelease=true，附 netease.js，不影响 Latest；N = 当天第 N 版）
+          # 版本号与 Release 标记口径：
+          #   YYYY.MM.DD   → GitHub Release（Latest，附 netease.js）
+          #   YYYY.MM.DD.N → Pre-release（prerelease=true，附 netease.js，不影响 Latest；N = 当天第 N 版）
           # 版本日期必须是实际发布当天（北京时间），同一天多版只递增 .N，不得写未来日期。
           if ! [[ "$v" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[1-9][0-9]*)?$ ]]; then
-            echo "invalid @version '$v': expected YYYY.MM.DD (stable) or YYYY.MM.DD.N (test)" >&2
+            echo "invalid @version '$v': expected YYYY.MM.DD or YYYY.MM.DD.N" >&2
             exit 1
           fi
           vdate=$(echo "$v" | cut -d. -f1-3)
@@ -47,7 +47,7 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "Plugin version: $v"
 
-      - name: Publish GitHub Release (stable Latest / test Pre-release)
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
