@@ -88,9 +88,9 @@ function decryptWeapiBody(body) {
   {
     const h = makePlugin(async () => { throw new Error('no network expected'); });
     const hs = await h.plugin.dispatch('handshake', {});
-    assert.strictEqual(headerVersion, '2026.12.24.10');
-    assert.strictEqual(hs.plugin.version, '2026.12.24.10');
-    ok('handshake version is 2026.12.24.10');
+    assert.strictEqual(headerVersion, '2026.12.25.1');
+    assert.strictEqual(hs.plugin.version, '2026.12.25.1');
+    ok('handshake version is 2026.12.25.1');
   }
 
   // 专辑搜索：真实 search/get type=10，映射专辑并按 page 截断

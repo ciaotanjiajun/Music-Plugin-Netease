@@ -1,16 +1,16 @@
 /**
  * @id netease
  * @name 网易云音乐
- * @version 2026.12.25
+ * @version 2026.12.25.1
  * @description 网易云音乐在线源
  * @author ciaotanjiajun
- * @capabilities search,track,stream,lyric,playlist,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
+ * @capabilities search,track,stream,lyric,playlist,playlist.sections,playlist.liked,playlist.created,playlist.collected,recommend,recommend.daily,fm,podcast,auth,comment,artist,album,chart,user,user.follows,user.followers,user.events,user.subscribedArtists,user.subscribedAlbums,wiki,mv
  * @updateUrl https://github.com/ciaotanjiajun/Music-Plugin-Netease/releases/latest/download/netease.js
  */
 
 // 插件版本号单一来源：头部的 @version 与 handshake 返回值都从 PLUGIN_VERSION 取。
 // 口径与主程序一致：YYYY.MM.DD 发 GitHub Release；YYYY.MM.DD.N（日期后加 .N，表示当天第 N 版）发 Pre-release（prerelease=true）。
-const PLUGIN_VERSION = '2026.12.25';
+const PLUGIN_VERSION = '2026.12.25.1';
 
 // ---------------------------------------------------------------------------
 // 基础工具：UTF-8 / Base64 / MD5 / AES-CBC / RSA（纯 JS，无任何宿主扩展依赖）
@@ -423,10 +423,10 @@ function parseRecentSongs(raw, limit) {
   }
   return out;
 }
-function dtoPlaylist(raw) {
+function dtoPlaylist(raw, kind) {
   const m = asMap(raw);
   const creator = asMap(m.creator);
-  return {
+  const out = {
     id: toInt(m.id),
     name: toStr(m.name),
     coverUrl: toStr(m.coverUrl, toStr(m.coverImgUrl, toStr(m.picUrl))),
@@ -434,6 +434,8 @@ function dtoPlaylist(raw) {
     creatorName: toStr(m.creatorName, toStr(creator.nickname)),
     subscribed: m.subscribed === true,
   };
+  if (kind) out.kind = kind;
+  return out;
 }
 function dtoPlaylists(raw) {
   const out = [];
@@ -1192,6 +1194,20 @@ function pickLikedPlaylist(list, uid) {
   if (!ranked.length) return null;
   ranked.sort((a, b) => b.score - a.score || a.index - b.index);
   return ranked[0].item;
+}
+function playlistKindForUser(raw, uid, likedId) {
+  const m = asMap(raw);
+  const id = toInt(m.id, 0);
+  if ((likedId > 0 && id === likedId) || toInt(m.specialType, 0) === 5) {
+    return 'liked';
+  }
+  if (isTruthyFlag(m.subscribed)) return 'collected';
+  const ownerRaw = m.userId !== undefined
+    ? m.userId
+    : (m.creatorId !== undefined ? m.creatorId : asMap(m.creator).userId);
+  const ownerId = toInt(ownerRaw, 0);
+  if (uid > 0 && ownerId > 0 && ownerId !== uid) return 'collected';
+  return 'created';
 }
 function extractPlaylistTrackIds(detail) {
   const p = asMap(detail);
@@ -1988,9 +2004,10 @@ function page(items, total, offset, limit) {
 }
 
 const CAPABILITIES = [
-  'search', 'track', 'stream', 'lyric', 'playlist', 'recommend', 'recommend.daily', 'fm',
-  'podcast', 'auth', 'comment', 'artist', 'album', 'chart', 'user',
-  'user.follows', 'user.followers', 'user.events',
+  'search', 'track', 'stream', 'lyric', 'playlist',
+  'playlist.sections', 'playlist.liked', 'playlist.created', 'playlist.collected',
+  'recommend', 'recommend.daily', 'fm', 'podcast', 'auth', 'comment', 'artist', 'album',
+  'chart', 'user', 'user.follows', 'user.followers', 'user.events',
   'user.subscribedArtists', 'user.subscribedAlbums', 'wiki', 'mv',
 ];
 
@@ -2194,11 +2211,25 @@ async function dispatch(method, p) {
       return dtoPlaylists(await ncm.hotPlaylists(i('limit', 30), i('offset')));
 
     // 歌单
-    case 'playlist.user':
-      return dtoPlaylists(await ncm.userPlaylists(i('uid'), i('limit', 100), i('offset')));
+    case 'playlist.user': {
+      const uid = i('uid');
+      const raw = await ncm.userPlaylists(uid, i('limit', 100), i('offset', 0));
+      const liked = pickLikedPlaylist(raw, uid);
+      const likedId = liked ? toInt(liked.id, 0) : 0;
+      const items = [];
+      for (const item of asList(raw)) {
+        if (!item || typeof item !== 'object') continue;
+        items.push(dtoPlaylist(item, playlistKindForUser(item, uid, likedId)));
+      }
+      return items;
+    }
     case 'playlist.get': {
       const raw = await ncm.playlistDetail(i('id'));
-      const info = dtoPlaylist(raw);
+      const rawMap = asMap(raw);
+      const detailKind = toInt(rawMap.specialType, 0) === 5
+        ? 'liked'
+        : (isTruthyFlag(rawMap.subscribed) ? 'collected' : 'other');
+      const info = dtoPlaylist(raw, detailKind);
       return {
         info,
         tracks: dtoTracks(raw.tracks, info.coverUrl || ''),
