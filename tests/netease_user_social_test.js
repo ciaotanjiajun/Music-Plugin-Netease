@@ -49,8 +49,8 @@ const json = (body) => ({ status: 200, headers: {}, body });
   {
     const h = makePlugin(async () => { throw new Error('no network expected'); });
     const hs = await h.plugin.dispatch('handshake', {});
-    assert.strictEqual(headerVersion, '2026.12.24.10');
-    assert.strictEqual(hs.plugin.version, '2026.12.24.10');
+    assert.strictEqual(headerVersion, '2026.12.25.1');
+    assert.strictEqual(hs.plugin.version, '2026.12.25.1');
     for (const cap of [
       'user.follows', 'user.followers', 'user.events',
       'user.subscribedArtists', 'user.subscribedAlbums',
